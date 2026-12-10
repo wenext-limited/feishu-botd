@@ -16,6 +16,7 @@ import (
 	"feishu-botd/internal/chatgrant"
 	"feishu-botd/internal/config"
 	"feishu-botd/internal/dedupe"
+	"feishu-botd/internal/directpost"
 	"feishu-botd/internal/feishu"
 	"feishu-botd/internal/grpcapi"
 	"feishu-botd/internal/httpapi"
@@ -34,6 +35,10 @@ const (
 	// 24-hour ownership window on purpose: an answer may arrive days after
 	// the question, long after a mentionless reply would still route.
 	agentMessageRouteTTL = 7 * 24 * time.Hour
+	// directPostRetention is how long a direct send's ledger record is kept.
+	// Within it, a retry of the same operation either replays the receipt or
+	// is refused as send_retry_expired; it is never sent a second time.
+	directPostRetention = 7 * 24 * time.Hour
 )
 
 var errReceiverUnavailable = errors.New("Feishu receiver unavailable")
@@ -126,6 +131,11 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger, opts runOp
 			return fmt.Errorf("open agent message ownership state: %w", err)
 		}
 		svc.SetAgentOwnershipStore(owners)
+		directPosts, err := directpost.Open(cfg.StateDir, directPostRetention)
+		if err != nil {
+			return fmt.Errorf("open agent direct post state: %w", err)
+		}
+		svc.SetDirectPostStore(directPosts)
 		if cfg.AnyProviderAllowsProactiveMessages() {
 			opened, err := messageroute.Open(cfg.StateDir, agentMessageRouteTTL, messageRouteKeys(apps), time.Now())
 			if err != nil {

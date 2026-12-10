@@ -84,6 +84,10 @@ type Service struct {
 	agentOwners   agentOwnershipStore
 	agentRoutes   agentMessageRouteStore
 	agentPosts    *agentPostLedger
+	// directPosts is the durable ledger of PostAgentMessage direct sends;
+	// directPostClaims serializes one operation's attempts in-process.
+	directPosts      directPostStore
+	directPostClaims directPostClaims
 	// The PostAgentCard ledger is separate so a card and a message never
 	// collide on one operation id.
 	agentCardPosts   *agentPostLedger

@@ -23,7 +23,11 @@ type MessagePoster interface {
 // ChatID (a new root message) or ReplyToMessageID (a reply) is used; a reply
 // wins when both are present.
 type PostMessageRequest struct {
-	ChatID           string
+	ChatID string
+	// ReceiveOpenID, when set, sends a new root direct message to that
+	// open_id of this app (receive_id_type=open_id) instead of to ChatID. It
+	// cannot be combined with ChatID or ReplyToMessageID.
+	ReceiveOpenID    string
 	ReplyToMessageID string
 	// ReplyInThread asks Feishu to answer inside a thread, opening one on the
 	// target when it has none. In a topic group Feishu already does so.
@@ -42,6 +46,20 @@ type PostMessageRequest struct {
 type PostedMessage struct {
 	MessageIDs []string
 	ThreadID   string
+	// ChatID is the chat Feishu reported for the first part of a new root
+	// message; for a direct send it is the p2p chat. Empty for replies.
+	ChatID string
+}
+
+// OrdinaryMessagePartCount reports how many Feishu messages content renders
+// to, without sending anything, so a caller that must not split can refuse
+// before any I/O.
+func OrdinaryMessagePartCount(content notify.Request) (int, error) {
+	parts, err := ordinaryMessageParts(content)
+	if err != nil {
+		return 0, err
+	}
+	return len(parts), nil
 }
 
 func (s *ChannelSender) PostMessage(ctx context.Context, req PostMessageRequest) (PostedMessage, error) {
@@ -50,6 +68,14 @@ func (s *ChannelSender) PostMessage(ctx context.Context, req PostMessageRequest)
 	}
 	chatID := strings.TrimSpace(req.ChatID)
 	replyTo := strings.TrimSpace(req.ReplyToMessageID)
+	openID := strings.TrimSpace(req.ReceiveOpenID)
+	receiveIDType := larkim.CreateMessageV1ReceiveIDTypeChatId
+	if openID != "" {
+		if chatID != "" || replyTo != "" || req.ReplyInThread {
+			return PostedMessage{}, &MessageSendError{Operation: "message_post", Class: "invalid_destination"}
+		}
+		chatID, receiveIDType = openID, larkim.CreateMessageV1ReceiveIDTypeOpenId
+	}
 	if chatID == "" && replyTo == "" {
 		return PostedMessage{}, &MessageSendError{Operation: "message_post", Class: "invalid_destination"}
 	}
@@ -64,13 +90,13 @@ func (s *ChannelSender) PostMessage(ctx context.Context, req PostMessageRequest)
 
 	posted := PostedMessage{MessageIDs: make([]string, 0, len(parts))}
 	for index, part := range parts {
-		messageID, threadID, sendErr := s.postOrdinaryPart(ctx, chatID, replyTo, req.ReplyInThread, ordinaryMessageUUID(uuidSeed, index), part)
+		sent, sendErr := s.postOrdinaryPart(ctx, receiveIDType, chatID, replyTo, req.ReplyInThread, ordinaryMessageUUID(uuidSeed, index), part)
 		if sendErr != nil {
 			return posted, sendErr
 		}
-		posted.MessageIDs = append(posted.MessageIDs, messageID)
+		posted.MessageIDs = append(posted.MessageIDs, sent.messageID)
 		if index == 0 {
-			posted.ThreadID = threadID
+			posted.ThreadID, posted.ChatID = sent.threadID, sent.chatID
 		}
 	}
 	return posted, nil
@@ -78,20 +104,28 @@ func (s *ChannelSender) PostMessage(ctx context.Context, req PostMessageRequest)
 
 // postOrdinaryPart mirrors sendOrdinaryPart, including the plain-text fallback
 // for a post Feishu refuses to render, while also reporting the thread id.
-func (s *ChannelSender) postOrdinaryPart(ctx context.Context, chatID, replyTo string, inThread bool, uuid string, part ordinaryMessagePart) (string, string, *MessageSendError) {
-	messageID, threadID, sendErr := s.postOrdinaryCall(ctx, chatID, replyTo, inThread, uuid, part.messageType, part.content)
+// postedPart is one accepted part: its message id, the thread Feishu reported
+// and, for a new root message, the chat it landed in.
+type postedPart struct {
+	messageID string
+	threadID  string
+	chatID    string
+}
+
+func (s *ChannelSender) postOrdinaryPart(ctx context.Context, receiveIDType, chatID, replyTo string, inThread bool, uuid string, part ordinaryMessagePart) (postedPart, *MessageSendError) {
+	sent, sendErr := s.postOrdinaryCall(ctx, receiveIDType, chatID, replyTo, inThread, uuid, part.messageType, part.content)
 	if sendErr != nil && part.fallbackText != "" && isMessageFormatError(sendErr.Code) {
 		content, err := json.Marshal(map[string]string{"text": part.fallbackText})
 		if err != nil {
-			return "", "", &MessageSendError{Operation: "message_encode", Class: "encode_failed"}
+			return postedPart{}, &MessageSendError{Operation: "message_encode", Class: "encode_failed"}
 		}
-		return s.postOrdinaryCall(ctx, chatID, replyTo, inThread, uuid, larkim.MsgTypeText, string(content))
+		return s.postOrdinaryCall(ctx, receiveIDType, chatID, replyTo, inThread, uuid, larkim.MsgTypeText, string(content))
 	}
-	return messageID, threadID, sendErr
+	return sent, sendErr
 }
 
-func (s *ChannelSender) postOrdinaryCall(ctx context.Context, chatID, replyTo string, inThread bool, uuid, messageType, content string) (string, string, *MessageSendError) {
-	threadID := ""
+func (s *ChannelSender) postOrdinaryCall(ctx context.Context, receiveIDType, chatID, replyTo string, inThread bool, uuid, messageType, content string) (postedPart, *MessageSendError) {
+	threadID, rootChatID := "", ""
 	if replyTo != "" {
 		messageID, err := s.retryOrdinaryMessage(ctx, "message_reply", func() (string, *MessageSendError) {
 			builder := larkim.NewReplyMessageReqBodyBuilder().
@@ -123,7 +157,7 @@ func (s *ChannelSender) postOrdinaryCall(ctx context.Context, chatID, replyTo st
 			threadID = deref(resp.Data.ThreadId)
 			return strings.TrimSpace(*resp.Data.MessageId), nil
 		})
-		return messageID, threadID, err
+		return postedPart{messageID: messageID, threadID: threadID}, err
 	}
 
 	messageID, err := s.retryOrdinaryMessage(ctx, "message_create", func() (string, *MessageSendError) {
@@ -134,7 +168,7 @@ func (s *ChannelSender) postOrdinaryCall(ctx context.Context, chatID, replyTo st
 			Uuid(uuid).
 			Build()
 		req := larkim.NewCreateMessageReqBuilder().
-			ReceiveIdType(larkim.CreateMessageV1ReceiveIDTypeChatId).
+			ReceiveIdType(receiveIDType).
 			Body(body).
 			Build()
 		req.Body = body
@@ -151,8 +185,8 @@ func (s *ChannelSender) postOrdinaryCall(ctx context.Context, chatID, replyTo st
 		if resp.Data == nil || resp.Data.MessageId == nil || strings.TrimSpace(*resp.Data.MessageId) == "" {
 			return "", &MessageSendError{Operation: "message_create", Class: "invalid_response"}
 		}
-		threadID = deref(resp.Data.ThreadId)
+		threadID, rootChatID = deref(resp.Data.ThreadId), strings.TrimSpace(deref(resp.Data.ChatId))
 		return strings.TrimSpace(*resp.Data.MessageId), nil
 	})
-	return messageID, threadID, err
+	return postedPart{messageID: messageID, threadID: threadID, chatID: rootChatID}, err
 }

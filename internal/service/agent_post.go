@@ -25,10 +25,13 @@ type PostAgentMessageInput struct {
 	OperationID       string
 	ChatAlias         string
 	ReplyToMessageRef string
-	ReplyInThread     bool
-	Markdown          string
-	Summary           string
-	MentionUserID     string
+	// DirectUserID is a new root direct message to one open_id of the
+	// provider's direct_message_app (allow_direct_posts).
+	DirectUserID  string
+	ReplyInThread bool
+	Markdown      string
+	Summary       string
+	MentionUserID string
 }
 
 // AgentPostReceipt carries only provider-safe refs.
@@ -110,21 +113,36 @@ func (s *Service) PostAgentMessage(ctx context.Context, in PostAgentMessageInput
 	markdown := strings.TrimSpace(in.Markdown)
 	summary := strings.TrimSpace(in.Summary)
 	mentionUserID := strings.TrimSpace(in.MentionUserID)
+	directUserID := strings.TrimSpace(in.DirectUserID)
+	targets := 0
+	for _, target := range []string{chatAlias, replyRef, directUserID} {
+		if target != "" {
+			targets++
+		}
+	}
 	switch {
 	case provider == "":
 		return AgentPostReceipt{}, notify.BadRequest("missing_provider", "provider is required")
 	case operationID == "":
 		return AgentPostReceipt{}, notify.BadRequest("missing_operation_id", "operation_id is required")
-	case chatAlias == "" && replyRef == "":
-		return AgentPostReceipt{}, notify.BadRequest("missing_target", "chat_alias or reply_to_message_ref is required")
-	case chatAlias != "" && replyRef != "":
-		return AgentPostReceipt{}, notify.BadRequest("invalid_target", "set chat_alias or reply_to_message_ref, not both")
+	case targets == 0:
+		return AgentPostReceipt{}, notify.BadRequest("missing_target", "chat_alias, reply_to_message_ref or direct_user_id is required")
+	case targets > 1:
+		return AgentPostReceipt{}, notify.BadRequest("invalid_target", "set exactly one of chat_alias, reply_to_message_ref or direct_user_id")
 	case markdown == "":
 		return AgentPostReceipt{}, notify.BadRequest("missing_markdown", "markdown is required")
 	}
-	if len(provider) > 64 || len(operationID) > 64 || len(chatAlias) > 160 || len(replyRef) > 160 ||
+	if len(provider) > 64 || len(operationID) > 64 || len(chatAlias) > 160 || len(replyRef) > 160 || len(directUserID) > 160 ||
 		len(markdown) > maxAgentCardBytes || len(summary) > maxAgentTitleBytes || len(mentionUserID) > 160 {
 		return AgentPostReceipt{}, notify.BadRequest("field_too_large", "one or more fields are too large")
+	}
+	if directUserID != "" {
+		// A thread or a self-mention has no meaning in a one-person chat;
+		// refusing them keeps the request's meaning exact.
+		if in.ReplyInThread || mentionUserID != "" {
+			return AgentPostReceipt{}, notify.BadRequest("direct_target_option", "reply_in_thread and mention_user_id must be unset for direct_user_id")
+		}
+		return s.postDirectMessage(ctx, provider, operationID, directUserID, markdown, summary)
 	}
 	if !s.cfg().ProviderAllowsProactiveMessages(provider) {
 		return AgentPostReceipt{}, notify.NewAPIError(403, "provider_scope_denied", "requested provider capability is not allowed", false)

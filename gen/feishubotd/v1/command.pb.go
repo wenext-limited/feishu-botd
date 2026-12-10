@@ -3986,8 +3986,8 @@ type PostAgentMessageRequest_ReplyToMessageRef struct {
 	// Reply to a message_ref this provider received (any addressing) or
 	// authored (responses, follow-ups, earlier posts). The reply lands in the
 	// chat that message lives in, which must also be in
-	// proactive_chat_aliases. A direct message this provider posted with
-	// direct_user_id is also a valid target (allow_direct_posts).
+	// proactive_chat_aliases. A direct message posted with direct_user_id
+	// is not a reply target (unknown_message).
 	ReplyToMessageRef string `protobuf:"bytes,4,opt,name=reply_to_message_ref,json=replyToMessageRef,proto3,oneof"`
 }
 

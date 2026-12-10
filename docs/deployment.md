@@ -45,6 +45,14 @@ durable local storage. The checked-in Compose file mounts the named
 provider names, expires ownership after 24 hours, and must remain private to the
 daemon. It survives restart but is not shared active-active state.
 
+A provider with `allow_direct_posts` also needs `state_dir`: botd records
+every approval direct message in `agent-direct-posts.json` before sending it
+and keeps the record for seven days, so a restart cannot send it twice. The
+file holds digests, content fingerprints, app aliases, timestamps, and opaque
+refs, no Feishu ids or operation ids. A corrupt file stops the daemon from
+starting; restore it from backup rather than deleting it while any approval
+may still be retried.
+
 The general bearer and every provider bearer must contain at least 32 bytes.
 The loader trims and uses only the first line of each token file; later lines
 are ignored. Before upgrading, replace any shorter general token and update all

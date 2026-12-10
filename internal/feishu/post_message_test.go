@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -189,5 +192,94 @@ func TestPostMessageReturnsAcceptedPartsBesideALaterFailure(t *testing.T) {
 	}
 	if len(posted.MessageIDs) != 1 || posted.MessageIDs[0] != "om_part_1" {
 		t.Fatalf("accepted parts = %#v", posted)
+	}
+}
+
+// directPostHTTPClient answers message create like Feishu does for a p2p send.
+type directPostHTTPClient struct{ requests []recordedHTTPRequest }
+
+func (c *directPostHTTPClient) Do(req *http.Request) (*http.Response, error) {
+	body, _ := io.ReadAll(req.Body)
+	c.requests = append(c.requests, recordedHTTPRequest{Method: req.Method, Path: req.URL.Path, RawQuery: req.URL.RawQuery, Body: body})
+	response := `{"code":0,"msg":"success"}`
+	switch req.URL.Path {
+	case "/open-apis/auth/v3/tenant_access_token/internal":
+		response = `{"code":0,"msg":"success","tenant_access_token":"t-test","expire":7200}`
+	case "/open-apis/im/v1/messages":
+		response = `{"code":0,"msg":"success","data":{"message_id":"om_dm","chat_id":"oc_p2p"}}`
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}},
+		Body: io.NopCloser(strings.NewReader(response)), Request: req}, nil
+}
+
+func TestPostMessageSendsADirectMessageByOpenIDWireContract(t *testing.T) {
+	httpClient := &directPostHTTPClient{}
+	client := lark.NewClient("cli_test", "test-placeholder", lark.WithHttpClient(httpClient))
+	sender := &ChannelSender{messageAPI: client.Im.V1.Message}
+	content := notify.Request{Title: "审批", Markdown: "请确认", Source: "agent_direct_post", DedupeKey: "op-digest"}
+
+	posted, err := sender.PostMessage(context.Background(), PostMessageRequest{ReceiveOpenID: "ou_alice", Content: content})
+	if err != nil {
+		t.Fatalf("direct post: %v", err)
+	}
+	if len(posted.MessageIDs) != 1 || posted.MessageIDs[0] != "om_dm" || posted.ChatID != "oc_p2p" {
+		t.Fatalf("posted = %#v", posted)
+	}
+	requests := nonTokenRequests(httpClient.requests)
+	if len(requests) != 1 || requests[0].Method != "POST" || requests[0].Path != "/open-apis/im/v1/messages" {
+		t.Fatalf("requests = %#v", requests)
+	}
+	query, _ := url.ParseQuery(requests[0].RawQuery)
+	if query.Get("receive_id_type") != "open_id" {
+		t.Fatalf("receive_id_type = %q", query.Get("receive_id_type"))
+	}
+	var body struct {
+		ReceiveID string `json:"receive_id"`
+		UUID      string `json:"uuid"`
+	}
+	if err := json.Unmarshal(requests[0].Body, &body); err != nil || body.ReceiveID != "ou_alice" || body.UUID == "" {
+		t.Fatalf("body = %s err=%v", requests[0].Body, err)
+	}
+
+	// The same content and dedupe key always produce the same UUID, so a retry
+	// after a lost answer is deduplicated by Feishu.
+	again := &directPostHTTPClient{}
+	sender = &ChannelSender{messageAPI: lark.NewClient("cli_test", "test-placeholder", lark.WithHttpClient(again)).Im.V1.Message}
+	if _, err := sender.PostMessage(context.Background(), PostMessageRequest{ReceiveOpenID: "ou_alice", Content: content}); err != nil {
+		t.Fatal(err)
+	}
+	var second struct {
+		UUID string `json:"uuid"`
+	}
+	_ = json.Unmarshal(nonTokenRequests(again.requests)[0].Body, &second)
+	if second.UUID != body.UUID {
+		t.Fatalf("retry uuid %q != first %q", second.UUID, body.UUID)
+	}
+}
+
+func TestPostMessageRejectsADirectSendMixedWithAnotherDestination(t *testing.T) {
+	for name, req := range map[string]PostMessageRequest{
+		"chat":   {ReceiveOpenID: "ou_alice", ChatID: "oc_x"},
+		"reply":  {ReceiveOpenID: "ou_alice", ReplyToMessageID: "om_x"},
+		"thread": {ReceiveOpenID: "ou_alice", ReplyInThread: true},
+	} {
+		api := &fakeCardKitMessageAPI{}
+		sender := &ChannelSender{messageAPI: api}
+		req.Content = notify.Request{Markdown: "x"}
+		_, err := sender.PostMessage(context.Background(), req)
+		var sendErr *MessageSendError
+		if !errors.As(err, &sendErr) || sendErr.Class != "invalid_destination" || api.createReq != nil || api.replyReq != nil {
+			t.Fatalf("%s: err=%v", name, err)
+		}
+	}
+}
+
+func TestOrdinaryMessagePartCountMatchesTheSplit(t *testing.T) {
+	if n, err := OrdinaryMessagePartCount(notify.Request{Markdown: "short"}); err != nil || n != 1 {
+		t.Fatalf("short = %d %v", n, err)
+	}
+	long := strings.Repeat(strings.Repeat("detail ", 150)+"\n\n", 6)
+	if n, err := OrdinaryMessagePartCount(notify.Request{Markdown: long}); err != nil || n < 2 {
+		t.Fatalf("long = %d %v, want several parts", n, err)
 	}
 }

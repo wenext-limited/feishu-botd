@@ -232,7 +232,13 @@ func (c *commandServer) SendAgentFollowUp(ctx context.Context, in *pb.SendAgentF
 }
 
 func (c *commandServer) PostAgentMessage(ctx context.Context, in *pb.PostAgentMessageRequest) (*pb.PostAgentMessageResponse, error) {
-	if err := authorizeAgentProactive(ctx, in.GetProvider()); err != nil {
+	// A direct send has its own grant; every other target keeps the
+	// proactive gate.
+	if _, direct := in.GetTarget().(*pb.PostAgentMessageRequest_DirectUserId); direct {
+		if err := authorizeAgentDirectPost(ctx, in.GetProvider()); err != nil {
+			return nil, err
+		}
+	} else if err := authorizeAgentProactive(ctx, in.GetProvider()); err != nil {
 		return nil, err
 	}
 	input := service.PostAgentMessageInput{
@@ -248,6 +254,8 @@ func (c *commandServer) PostAgentMessage(ctx context.Context, in *pb.PostAgentMe
 		input.ChatAlias = target.ChatAlias
 	case *pb.PostAgentMessageRequest_ReplyToMessageRef:
 		input.ReplyToMessageRef = target.ReplyToMessageRef
+	case *pb.PostAgentMessageRequest_DirectUserId:
+		input.DirectUserID = target.DirectUserId
 	}
 	receipt, apiErr := c.svc.PostAgentMessage(ctx, input)
 	if apiErr != nil {

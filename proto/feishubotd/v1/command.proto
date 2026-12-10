@@ -757,8 +757,8 @@ message PostAgentMessageRequest {
     // Reply to a message_ref this provider received (any addressing) or
     // authored (responses, follow-ups, earlier posts). The reply lands in the
     // chat that message lives in, which must also be in
-    // proactive_chat_aliases. A direct message this provider posted with
-    // direct_user_id is also a valid target (allow_direct_posts).
+    // proactive_chat_aliases. A direct message posted with direct_user_id
+    // is not a reply target (unknown_message).
     string reply_to_message_ref = 4;
     // New root direct message to one person: an open_id (ou_...) of the
     // provider's configured direct_message_app, the same space as

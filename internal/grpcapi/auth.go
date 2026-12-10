@@ -33,6 +33,7 @@ type providerPrincipal struct {
 	allowAgentReactions     bool
 	allowAmbientMessages    bool
 	allowProactiveMessages  bool
+	allowDirectPosts        bool
 	allowPins               bool
 	allowAnnouncements      bool
 	allowCreateChats        bool
@@ -85,6 +86,7 @@ func newProviderAuthenticator(providers map[string]config.AgentProviderConfig) p
 				allowAgentReactions:     providerCfg.AllowAgentReactions,
 				allowAmbientMessages:    providerCfg.AllowAmbientMessages,
 				allowProactiveMessages:  providerCfg.AllowProactiveMessages,
+				allowDirectPosts:        providerCfg.AllowDirectPosts,
 				allowPins:               providerCfg.AllowPins,
 				allowAnnouncements:      providerCfg.AllowAnnouncements,
 				allowCreateChats:        providerCfg.AllowCreateChats,
@@ -318,6 +320,20 @@ func authorizeAgentProactive(ctx context.Context, requested string) error {
 	}
 	principal, _ := authenticatedProvider(ctx)
 	if !principal.allowProactiveMessages {
+		return providerScopeDenied(ctx)
+	}
+	return nil
+}
+
+// authorizeAgentDirectPost gates PostAgentMessage's direct_user_id target,
+// which needs allow_direct_posts rather than allow_proactive_messages. Which
+// app and person it may reach is the service's narrower check.
+func authorizeAgentDirectPost(ctx context.Context, requested string) error {
+	if err := requireProviderIdentity(ctx, requested); err != nil {
+		return err
+	}
+	principal, _ := authenticatedProvider(ctx)
+	if !principal.allowDirectPosts {
 		return providerScopeDenied(ctx)
 	}
 	return nil

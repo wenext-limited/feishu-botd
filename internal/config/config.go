@@ -138,6 +138,17 @@ type AgentProviderConfig struct {
 	// spoken to in, only by ProactiveChatAliases, so it is a separate grant.
 	AllowProactiveMessages bool
 	ProactiveChatAliases   []string
+	// AllowDirectPosts permits PostAgentMessage's direct_user_id target: a
+	// new root direct message to one person of DirectMessageApp, by open_id.
+	// It is independent of AllowProactiveMessages (neither implies the
+	// other), and every direct send is recorded under state_dir before
+	// Feishu is called, so it requires state_dir and DirectMessageApp.
+	AllowDirectPosts bool
+	// DirectMessageApp is the one app alias whose open_ids direct_user_id
+	// names. An open_id is only meaningful inside one app and the wire handle
+	// carries no app, so configuration pins it. It must be an app the
+	// provider may access.
+	DirectMessageApp string
 	// AllowPins permits PinAgentMessage: pinning a message the provider
 	// authored to its chat's pin list, which every member sees at the top of
 	// the chat. It addresses messages through the same retained routes as
@@ -406,6 +417,28 @@ func (c Config) ProviderAllowsApp(provider, appAlias string) bool {
 		}
 	}
 	return false
+}
+
+// ProviderAllowsDirectPosts is PostAgentMessage's direct_user_id grant.
+// Omission always denies; it is independent of allow_proactive_messages.
+func (c Config) ProviderAllowsDirectPosts(provider string) bool {
+	providerCfg, configured := c.AgentProviders[strings.TrimSpace(provider)]
+	return configured && providerCfg.AllowDirectPosts
+}
+
+// ProviderDirectMessageApp returns the app whose open_ids the provider's
+// direct posts name, when the grant is on and that app is still configured
+// and allowed to the provider.
+func (c Config) ProviderDirectMessageApp(provider string) (string, bool) {
+	provider = strings.TrimSpace(provider)
+	providerCfg, configured := c.AgentProviders[provider]
+	if !configured || !providerCfg.AllowDirectPosts || providerCfg.DirectMessageApp == "" {
+		return "", false
+	}
+	if _, ok := c.Apps[providerCfg.DirectMessageApp]; !ok || !c.ProviderAllowsApp(provider, providerCfg.DirectMessageApp) {
+		return "", false
+	}
+	return providerCfg.DirectMessageApp, true
 }
 
 // ProviderAllowsAttachedContext is an explicit sensitive-read grant. Unlike
@@ -734,6 +767,8 @@ func LoadFromEnv() (Config, error) {
 			AmbientChatAliases:       cloneStrings(providerCfg.AmbientChatAliases),
 			AllowProactiveMessages:   providerCfg.AllowProactiveMessages,
 			ProactiveChatAliases:     cloneStrings(providerCfg.ProactiveChatAliases),
+			AllowDirectPosts:         providerCfg.AllowDirectPosts,
+			DirectMessageApp:         strings.TrimSpace(providerCfg.DirectMessageApp),
 			AllowPins:                providerCfg.AllowPins,
 			AllowAnnouncements:       providerCfg.AllowAnnouncements,
 			AllowCreateChats:         providerCfg.AllowCreateChats,
@@ -764,6 +799,24 @@ func LoadFromEnv() (Config, error) {
 		// that make a delivered message_ref a later reply target.
 		if providerCfg.AllowProactiveMessages && cfg.StateDir == "" {
 			return Config{}, fmt.Errorf("provider %q allow_proactive_messages requires state_dir or FEISHU_BOTD_STATE_DIR", provider)
+		}
+		// A direct send is recorded under state_dir before Feishu is called,
+		// and its open_id is only meaningful inside one configured app.
+		if providerCfg.AllowDirectPosts {
+			if cfg.StateDir == "" {
+				return Config{}, fmt.Errorf("provider %q allow_direct_posts requires state_dir or FEISHU_BOTD_STATE_DIR", provider)
+			}
+			if providerCfg.DirectMessageApp == "" {
+				return Config{}, fmt.Errorf("provider %q allow_direct_posts requires direct_message_app", provider)
+			}
+			if _, ok := cfg.Apps[providerCfg.DirectMessageApp]; !ok {
+				return Config{}, fmt.Errorf("provider %q direct_message_app %q is not a configured app", provider, providerCfg.DirectMessageApp)
+			}
+			if !cfg.ProviderAllowsApp(provider, providerCfg.DirectMessageApp) {
+				return Config{}, fmt.Errorf("provider %q direct_message_app %q is not in its allowed_apps", provider, providerCfg.DirectMessageApp)
+			}
+		} else if providerCfg.DirectMessageApp != "" {
+			return Config{}, fmt.Errorf("provider %q direct_message_app requires allow_direct_posts", provider)
 		}
 		// A pin names a message through the reply-route journal, which only
 		// a proactive provider's messages are retained in.
@@ -895,6 +948,8 @@ type fileAgentProviderConfig struct {
 	AmbientChatAliases      []string           `json:"ambient_chat_aliases"`
 	AllowProactiveMessages  bool               `json:"allow_proactive_messages"`
 	ProactiveChatAliases    []string           `json:"proactive_chat_aliases"`
+	AllowDirectPosts        bool               `json:"allow_direct_posts"`
+	DirectMessageApp        string             `json:"direct_message_app"`
 	AllowPins               bool               `json:"allow_pins"`
 	AllowAnnouncements      bool               `json:"allow_announcements"`
 	AllowCreateChats        bool               `json:"allow_create_chats"`
@@ -1602,6 +1657,8 @@ func normalizeAgentProviderConfigs(in map[string]fileAgentProviderConfig) (map[s
 			AmbientChatAliases:             ambientChats,
 			AllowProactiveMessages:         providerCfg.AllowProactiveMessages,
 			ProactiveChatAliases:           proactiveChats,
+			AllowDirectPosts:               providerCfg.AllowDirectPosts,
+			DirectMessageApp:               strings.TrimSpace(providerCfg.DirectMessageApp),
 			AllowPins:                      providerCfg.AllowPins,
 			AllowAnnouncements:             providerCfg.AllowAnnouncements,
 			AllowCreateChats:               providerCfg.AllowCreateChats,

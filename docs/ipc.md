@@ -155,7 +155,7 @@ Addresses are never logged. `SendNotification` and `POST /v1/notify` reject
 | `UploadAgentImage` | Uploads one image under the app that owns either a live inbound delivery or a conversation the provider already received an event from, and returns the `image_key` a card or follow-up can embed. |
 | `SendAgentFollowUp` | Posts one later, standalone message into a conversation the provider has already received an agent event from. |
 | `AddAgentReaction` | Places one provider-chosen native reaction on the message that triggered a response. |
-| `PostAgentMessage` | Posts one message no inbound delivery triggered: a new root in a granted chat, or a reply (optionally in a thread) to a `message_ref` the provider received or authored. |
+| `PostAgentMessage` | Posts one message no inbound delivery triggered: a new root in a granted chat, a reply (optionally in a thread) to a `message_ref` the provider received or authored, or one approval direct message to an open_id. |
 | `PostAgentCard` | Posts a proactive CardKit card rendered from typed content (title, state, markdown, checklist, links) under `PostAgentMessage`'s targets and grants. |
 | `UpdateAgentCard` | Replaces the whole content of a card the provider posted with `PostAgentCard`; updates to one card are serialized and a backlog collapses to its newest entry. |
 | `PinAgentMessage` | Pins a message the provider authored to its chat's pin list (`allow_pins`). |
@@ -626,6 +626,39 @@ derived from the owning app's secret, so refs stay addressable across restarts
 while the file alone reveals no Feishu id. Rotating an app secret makes that
 app's retained routes unaddressable. `allow_proactive_messages` therefore
 requires `state_dir`.
+
+#### Agent direct messages
+
+`PostAgentMessage`'s third target, `direct_user_id`, sends one new root direct
+message to an `ou_` open_id of the provider's configured `direct_message_app`.
+It requires `allow_direct_posts`, a grant independent of
+`allow_proactive_messages` (`PERMISSION_DENIED` without it), and rejects
+`reply_in_thread` and `mention_user_id` (`direct_target_option`) and a body
+that would split into several messages (`content_too_large`). Exactly one of
+the three targets must be set (`missing_target` / `invalid_target`). The
+response is the usual `message_ref`, `thread_ref`, and `duplicate`; the
+message is owned by the provider for 24 hours, so replies and reactions route
+back to it only, and its ref is not a reply target for later posts.
+
+| Code | gRPC | Meaning |
+| --- | --- | --- |
+| `invalid_user_id` | `INVALID_ARGUMENT` | Not an open_id, or the app's own bot |
+| `direct_target_option` / `content_too_large` | `INVALID_ARGUMENT` | Thread or mention option set; body needs more than one message |
+| `direct_posts_unsupported` | `FAILED_PRECONDITION` | No `direct_message_app`, no ledger, or the app has no backend |
+| `direct_message_rejected` | `FAILED_PRECONDITION` | Feishu definitively refused the first attempt; nothing was sent and the operation id is released |
+| `operation_conflict` | `ALREADY_EXISTS` | The operation id was used with other content or another app |
+| `direct_post_store_unavailable` | `UNAVAILABLE` | The intent could not be recorded; nothing was sent |
+| `feishu_unavailable`, `ownership_store_unavailable` | `UNAVAILABLE` | Outcome unknown; retry with the same `operation_id` |
+| `operation_in_flight` | `ABORTED` | Another attempt of this operation is running; retry |
+| `send_state_unknown`, `send_retry_expired` | `FAILED_PRECONDITION` | Outcome unknown and no longer safely retryable; do not resend |
+
+Unlike group posts, direct-post idempotency is durable: botd writes the
+intent to `state_dir/agent-direct-posts.json` before calling Feishu and keeps
+it for seven days, so after a restart a retry still replays the receipt, or
+reuses the first attempt's message UUID while Feishu's one-hour dedupe window
+(anchored at the recorded intent) can still cover it, and otherwise answers
+`send_retry_expired` rather than posting again. See
+[Approval direct messages](agent.md#approval-direct-messages).
 
 #### Agent proactive cards and pins
 

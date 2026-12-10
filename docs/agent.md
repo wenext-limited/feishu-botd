@@ -444,6 +444,62 @@ from the app secret, so refs survive a restart; post ownership keeps the
 24-hour window every agent message has. A daemon without these grants writes
 nothing new and routes exactly as before.
 
+## Approval direct messages
+
+`allow_direct_posts` with `direct_message_app` enables `PostAgentMessage`'s
+`direct_user_id` target: one new root direct message to one person, named by
+their `ou_` open_id in that app. It exists for approval prompts, where the
+provider must know that a person was asked exactly once.
+
+```json
+"agent_providers": {
+  "approvals": {
+    "allowed_apps": ["support"],
+    "allow_message_reactions": true,
+    "allow_direct_posts": true,
+    "direct_message_app": "support"
+  }
+}
+```
+
+The grant is independent of `allow_proactive_messages`: neither implies the
+other, a direct-only provider is refused every group target, and a
+proactive-only provider is refused `direct_user_id`. An open_id means
+something only inside one app and the request carries no app, so
+`direct_message_app` pins it; it must be a configured app in the provider's
+`allowed_apps`. Both settings require `state_dir`. The recipient must be an
+open_id (`invalid_user_id` for an email, union_id, user_id, or the app's own
+bot), `reply_in_thread` and `mention_user_id` must be unset
+(`direct_target_option`), and the body must fit one Feishu message
+(`content_too_large`), so one approval is always one reply anchor.
+
+The sent message is owned by the provider for the usual 24 hours: a person's
+reply to it in the direct chat routes back as `REPLY`, and a 👍 / 👎 reaction
+on it as a reaction event (with `allow_message_reactions`), both only to this
+provider and only from `direct_message_app`. Its `message_ref` is not a
+`reply_to_message_ref` target for any later post (`unknown_message`); a
+follow-up is a new direct post.
+
+Every direct send is recorded durably in `agent-direct-posts.json` under
+`state_dir` before Feishu is called, and the record outlives a restart for
+seven days. The file holds only digests of provider and operation id, a
+content fingerprint, the app alias, timestamps, and the refs of a completed
+send. Outcomes fall into three classes the error codes keep apart:
+
+| Outcome | Codes | Provider action |
+| --- | --- | --- |
+| Sent | success; `duplicate = true` on a replay | Done; the same refs come back on every retry |
+| Definitely not sent | `invalid_user_id`, `direct_target_option`, `content_too_large`, `provider_scope_denied`, `direct_posts_unsupported`, `operation_conflict`, `direct_message_rejected` (Feishu refused the only attempt), `direct_post_store_unavailable` (the intent could not be recorded) | Fix the request or give up; nothing reached the person |
+| Unknown | retryable `feishu_unavailable`, `operation_in_flight`, `ownership_store_unavailable`; final `send_state_unknown`, `send_retry_expired` | Retry the identical request with the same `operation_id` while retryable; never resend under a new id after a final unknown |
+
+A retry reuses the first attempt's Feishu message UUID, which Feishu
+deduplicates for one hour, so it can only return the message the first
+attempt may already have delivered. botd anchors that window at the recorded
+intent, before the first send, and once a retry could fall outside it answers
+`send_retry_expired` instead of sending again, across restarts too. A
+corrupt or unreadable ledger stops the daemon from starting rather than
+forgetting what it sent.
+
 ## Proactive task cards and pins
 
 A provider that mirrors work into a group usually wants one message per task
