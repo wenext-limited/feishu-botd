@@ -757,8 +757,21 @@ message PostAgentMessageRequest {
     // Reply to a message_ref this provider received (any addressing) or
     // authored (responses, follow-ups, earlier posts). The reply lands in the
     // chat that message lives in, which must also be in
-    // proactive_chat_aliases.
+    // proactive_chat_aliases. A direct message this provider posted with
+    // direct_user_id is also a valid target (allow_direct_posts).
     string reply_to_message_ref = 4;
+    // New root direct message to one person: an open_id (ou_...) of the
+    // provider's configured direct_message_app, the same space as
+    // InboundAgentEvent.sender_id from that app. Needs allow_direct_posts
+    // (not allow_proactive_messages). The body must fit one Feishu message
+    // (content_too_large otherwise), reply_in_thread and mention_user_id
+    // must be unset, and the operation is recorded durably before Feishu is
+    // called: a same-content retry with the same operation_id is safe until
+    // send_retry_expired, after which botd never sends it again. The
+    // returned message_ref is agent-owned by this provider for 24 hours, so
+    // a Feishu reply to it arrives with reply_to_message_ref set and a
+    // reaction to it as message_reaction, both only to this provider.
+    string direct_user_id = 6;
   }
   // With reply_to_message_ref: reply inside a Feishu thread, opening one on
   // the target if it has none. Ignored for chat_alias.
@@ -767,7 +780,7 @@ message PostAgentMessageRequest {
   string summary = 11; // compact notification/preview text
   // Optional native Feishu mention prepended to the first post paragraph.
   string mention_user_id = 12;
-  reserved 6 to 9, 13 to 31;
+  reserved 7 to 9, 13 to 31;
 }
 
 message PostAgentMessageResponse {

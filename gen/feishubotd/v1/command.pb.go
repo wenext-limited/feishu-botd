@@ -3853,6 +3853,7 @@ type PostAgentMessageRequest struct {
 	//
 	//	*PostAgentMessageRequest_ChatAlias
 	//	*PostAgentMessageRequest_ReplyToMessageRef
+	//	*PostAgentMessageRequest_DirectUserId
 	Target isPostAgentMessageRequest_Target `protobuf_oneof:"target"`
 	// With reply_to_message_ref: reply inside a Feishu thread, opening one on
 	// the target if it has none. Ignored for chat_alias.
@@ -3934,6 +3935,15 @@ func (x *PostAgentMessageRequest) GetReplyToMessageRef() string {
 	return ""
 }
 
+func (x *PostAgentMessageRequest) GetDirectUserId() string {
+	if x != nil {
+		if x, ok := x.Target.(*PostAgentMessageRequest_DirectUserId); ok {
+			return x.DirectUserId
+		}
+	}
+	return ""
+}
+
 func (x *PostAgentMessageRequest) GetReplyInThread() bool {
 	if x != nil {
 		return x.ReplyInThread
@@ -3976,13 +3986,31 @@ type PostAgentMessageRequest_ReplyToMessageRef struct {
 	// Reply to a message_ref this provider received (any addressing) or
 	// authored (responses, follow-ups, earlier posts). The reply lands in the
 	// chat that message lives in, which must also be in
-	// proactive_chat_aliases.
+	// proactive_chat_aliases. A direct message this provider posted with
+	// direct_user_id is also a valid target (allow_direct_posts).
 	ReplyToMessageRef string `protobuf:"bytes,4,opt,name=reply_to_message_ref,json=replyToMessageRef,proto3,oneof"`
+}
+
+type PostAgentMessageRequest_DirectUserId struct {
+	// New root direct message to one person: an open_id (ou_...) of the
+	// provider's configured direct_message_app, the same space as
+	// InboundAgentEvent.sender_id from that app. Needs allow_direct_posts
+	// (not allow_proactive_messages). The body must fit one Feishu message
+	// (content_too_large otherwise), reply_in_thread and mention_user_id
+	// must be unset, and the operation is recorded durably before Feishu is
+	// called: a same-content retry with the same operation_id is safe until
+	// send_retry_expired, after which botd never sends it again. The
+	// returned message_ref is agent-owned by this provider for 24 hours, so
+	// a Feishu reply to it arrives with reply_to_message_ref set and a
+	// reaction to it as message_reaction, both only to this provider.
+	DirectUserId string `protobuf:"bytes,6,opt,name=direct_user_id,json=directUserId,proto3,oneof"`
 }
 
 func (*PostAgentMessageRequest_ChatAlias) isPostAgentMessageRequest_Target() {}
 
 func (*PostAgentMessageRequest_ReplyToMessageRef) isPostAgentMessageRequest_Target() {}
+
+func (*PostAgentMessageRequest_DirectUserId) isPostAgentMessageRequest_Target() {}
 
 type PostAgentMessageResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -6067,19 +6095,20 @@ const file_feishubotd_v1_command_proto_rawDesc = "" +
 	"\vmessage_ref\x18\x03 \x01(\tR\n" +
 	"messageRef\"]\n" +
 	"\x19SendAgentFollowUpResponse\x12@\n" +
-	"\tfollow_up\x18\x01 \x01(\v2#.feishubotd.v1.AgentFollowUpReceiptR\bfollowUp\"\xc8\x02\n" +
+	"\tfollow_up\x18\x01 \x01(\v2#.feishubotd.v1.AgentFollowUpReceiptR\bfollowUp\"\xf0\x02\n" +
 	"\x17PostAgentMessageRequest\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12!\n" +
 	"\foperation_id\x18\x02 \x01(\tR\voperationId\x12\x1f\n" +
 	"\n" +
 	"chat_alias\x18\x03 \x01(\tH\x00R\tchatAlias\x121\n" +
 	"\x14reply_to_message_ref\x18\x04 \x01(\tH\x00R\x11replyToMessageRef\x12&\n" +
+	"\x0edirect_user_id\x18\x06 \x01(\tH\x00R\fdirectUserId\x12&\n" +
 	"\x0freply_in_thread\x18\x05 \x01(\bR\rreplyInThread\x12\x1a\n" +
 	"\bmarkdown\x18\n" +
 	" \x01(\tR\bmarkdown\x12\x18\n" +
 	"\asummary\x18\v \x01(\tR\asummary\x12&\n" +
 	"\x0fmention_user_id\x18\f \x01(\tR\rmentionUserIdB\b\n" +
-	"\x06targetJ\x04\b\x06\x10\n" +
+	"\x06targetJ\x04\b\a\x10\n" +
 	"J\x04\b\r\x10 \"x\n" +
 	"\x18PostAgentMessageResponse\x12\x1f\n" +
 	"\vmessage_ref\x18\x01 \x01(\tR\n" +
@@ -6543,6 +6572,7 @@ func file_feishubotd_v1_command_proto_init() {
 	file_feishubotd_v1_command_proto_msgTypes[43].OneofWrappers = []any{
 		(*PostAgentMessageRequest_ChatAlias)(nil),
 		(*PostAgentMessageRequest_ReplyToMessageRef)(nil),
+		(*PostAgentMessageRequest_DirectUserId)(nil),
 	}
 	file_feishubotd_v1_command_proto_msgTypes[48].OneofWrappers = []any{
 		(*PostAgentCardRequest_ChatAlias)(nil),
