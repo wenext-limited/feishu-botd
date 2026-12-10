@@ -455,6 +455,7 @@ provider must know that a person was asked exactly once.
 "agent_providers": {
   "approvals": {
     "allowed_apps": ["support"],
+    "allow_unmatched_messages": true,
     "allow_message_reactions": true,
     "allow_direct_posts": true,
     "direct_message_app": "support"
@@ -468,15 +469,17 @@ proactive-only provider is refused `direct_user_id`. An open_id means
 something only inside one app and the request carries no app, so
 `direct_message_app` pins it; it must be a configured app in the provider's
 `allowed_apps`. Both settings require `state_dir`. The recipient must be an
-open_id (`invalid_user_id` for an email, union_id, user_id, or the app's own
-bot), `reply_in_thread` and `mention_user_id` must be unset
+open_id (`invalid_user_id` for an email, union_id, or user_id, and for the
+app's own bot when its `bot_open_id` is configured), `reply_in_thread` and `mention_user_id` must be unset
 (`direct_target_option`), and the body must fit one Feishu message
 (`content_too_large`), so one approval is always one reply anchor.
 
 The sent message is owned by the provider for the usual 24 hours: a person's
-reply to it in the direct chat routes back as `REPLY`, and a 👍 / 👎 reaction
-on it as a reaction event (with `allow_message_reactions`), both only to this
-provider and only from `direct_message_app`. Its `message_ref` is not a
+reply to it arrives as a `DIRECT` event with `reply_to_message_ref` set to
+the sent message's ref (subscribe with `include_unmatched_messages`, which
+needs `allow_unmatched_messages`, to receive free-text answers), and a 👍 / 👎
+reaction on it as a reaction event (with `allow_message_reactions`), both
+only to this provider and only from `direct_message_app`. Its `message_ref` is not a
 `reply_to_message_ref` target for any later post (`unknown_message`); a
 follow-up is a new direct post.
 
@@ -489,16 +492,21 @@ send. Outcomes fall into three classes the error codes keep apart:
 | Outcome | Codes | Provider action |
 | --- | --- | --- |
 | Sent | success; `duplicate = true` on a replay | Done; the same refs come back on every retry |
-| Definitely not sent | `invalid_user_id`, `direct_target_option`, `content_too_large`, `provider_scope_denied`, `direct_posts_unsupported`, `operation_conflict`, `direct_message_rejected` (Feishu refused the only attempt), `direct_post_store_unavailable` (the intent could not be recorded) | Fix the request or give up; nothing reached the person |
+| Definitely not sent | `invalid_user_id`, `direct_target_option`, `content_too_large`, `provider_scope_denied`, `direct_posts_unsupported`, `direct_message_rejected` (Feishu definitively refused the only attempt), `direct_post_store_unavailable` (the intent could not be recorded) | Fix the request or give up; nothing reached the person |
 | Unknown | retryable `feishu_unavailable`, `operation_in_flight`, `ownership_store_unavailable`; final `send_state_unknown`, `send_retry_expired` | Retry the identical request with the same `operation_id` while retryable; never resend under a new id after a final unknown |
+| Already attempted | `operation_conflict` (the id was used with other content, or the provider's `direct_message_app` changed since) | The first attempt's message may exist; never resend it under a new id |
 
 A retry reuses the first attempt's Feishu message UUID, which Feishu
 deduplicates for one hour, so it can only return the message the first
 attempt may already have delivered. botd anchors that window at the recorded
 intent, before the first send, and once a retry could fall outside it answers
 `send_retry_expired` instead of sending again, across restarts too. A
-corrupt or unreadable ledger stops the daemon from starting rather than
-forgetting what it sent.
+definitive rejection is trusted only when no attempt behind it — including
+the sender's own short internal retries — could have delivered the message.
+Records are kept for seven days, so an operation id must not be retried after
+that; a provider treats the final codes as final long before. A corrupt or
+unreadable ledger stops the daemon from starting rather than forgetting what
+it sent.
 
 ## Proactive task cards and pins
 

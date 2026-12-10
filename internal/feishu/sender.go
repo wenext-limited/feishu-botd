@@ -37,6 +37,11 @@ type MessageSendError struct {
 	Code       int
 	RequestID  string
 	Retryable  bool
+	// EarlierAttemptUncertain reports that the send retried internally and
+	// an earlier attempt of this same call ended without a definitive
+	// answer, so the message may exist even though this error is a
+	// definitive rejection.
+	EarlierAttemptUncertain bool
 
 	cause error
 }
@@ -362,10 +367,19 @@ func (s *ChannelSender) retryOrdinaryMessage(ctx context.Context, operation stri
 	}
 	// Three short attempts finish far inside Feishu's one-hour IM UUID
 	// deduplication horizon. Every attempt reuses the request body and UUID.
+	// Only the last attempt's error is returned, so whether any earlier one
+	// may have delivered the message is carried on it.
+	uncertain := false
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		messageID, err := call()
+		if err != nil && uncertain {
+			err.EarlierAttemptUncertain = true
+		}
 		if err == nil || !err.Retryable || attempt == maxAttempts {
 			return messageID, err
+		}
+		if err.Class != "api_rejected" || err.HTTPStatus >= 500 {
+			uncertain = true
 		}
 		delay := baseDelay
 		for i := 1; i < attempt; i++ {
@@ -380,11 +394,13 @@ func (s *ChannelSender) retryOrdinaryMessage(ctx context.Context, operation stri
 				default:
 				}
 			}
-			return "", messageTransportError(operation, ctx.Err())
+			err := messageTransportError(operation, ctx.Err())
+			err.EarlierAttemptUncertain = uncertain
+			return "", err
 		case <-timer.C:
 		}
 	}
-	return "", &MessageSendError{Operation: operation, Class: "transport", Retryable: true}
+	return "", &MessageSendError{Operation: operation, Class: "transport", Retryable: true, EarlierAttemptUncertain: uncertain}
 }
 
 func messageTransportError(operation string, err error) *MessageSendError {

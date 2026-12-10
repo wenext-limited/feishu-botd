@@ -483,3 +483,31 @@ func assertStableMessageUUID(t *testing.T, first, second *string) {
 		t.Fatalf("message UUID length = %d, max %d: %q", len(*first), maxMessageUUIDLength, *first)
 	}
 }
+
+func TestChannelSenderCarriesAnEarlierUncertainAttemptOnTheFinalRejection(t *testing.T) {
+	limited := func() *larkim.CreateMessageResp {
+		return &larkim.CreateMessageResp{
+			ApiResp:   &larkcore.ApiResp{StatusCode: http.StatusTooManyRequests},
+			CodeError: larkcore.CodeError{Code: 230020, Msg: "frequency limit"},
+		}
+	}
+	// A reset may have created the message; the 429s that follow are
+	// definitive on their own, but must not hide it.
+	api := &scriptedMessageAPI{createSteps: []messageCreateStep{
+		{err: errors.New("connection reset")}, {resp: limited()}, {resp: limited()},
+	}}
+	sender := &ChannelSender{messageAPI: api, retryMaxAttempts: 3, retryBase: time.Nanosecond}
+	_, err := sender.Send(context.Background(), "oc_test", notify.Request{Source: "agent", DedupeKey: "k", Markdown: "x"})
+	var sendErr *MessageSendError
+	if !errors.As(err, &sendErr) || sendErr.Class != "api_rejected" || !sendErr.EarlierAttemptUncertain {
+		t.Fatalf("error = %#v, want a rejection flagged with the earlier uncertain attempt", err)
+	}
+
+	// Rejections throughout leave nothing in doubt.
+	api = &scriptedMessageAPI{createSteps: []messageCreateStep{{resp: limited()}, {resp: limited()}}}
+	sender = &ChannelSender{messageAPI: api, retryMaxAttempts: 2, retryBase: time.Nanosecond}
+	_, err = sender.Send(context.Background(), "oc_test", notify.Request{Source: "agent", DedupeKey: "k2", Markdown: "x"})
+	if !errors.As(err, &sendErr) || sendErr.EarlierAttemptUncertain {
+		t.Fatalf("error = %#v, want a plain rejection", err)
+	}
+}

@@ -81,6 +81,10 @@ var (
 	errDMServer    = &feishu.MessageSendError{Operation: "message_create", Class: "api_rejected", HTTPStatus: 500, Code: 1, Retryable: false}
 	errDMRejected  = &feishu.MessageSendError{Operation: "message_create", Class: "api_rejected", HTTPStatus: 400, Code: 230013}
 	errDMRateLimit = &feishu.MessageSendError{Operation: "message_create", Class: "api_rejected", HTTPStatus: 429, Code: 99991400, Retryable: true}
+	// The sender's own retries passed through an attempt with no answer
+	// before Feishu rate-limited or rejected the last one.
+	errDMRateLimitAfterLoss = &feishu.MessageSendError{Operation: "message_create", Class: "api_rejected", HTTPStatus: 429, Code: 99991400, Retryable: true, EarlierAttemptUncertain: true}
+	errDMRejectedAfterLoss  = &feishu.MessageSendError{Operation: "message_create", Class: "api_rejected", HTTPStatus: 400, Code: 230013, EarlierAttemptUncertain: true}
 )
 
 // directConfig has two apps. approvals may send direct messages through
@@ -302,6 +306,8 @@ func TestDirectPostOutcomeClasses(t *testing.T) {
 		{"rate limit releases and retries", []dmStep{{err: errDMRateLimit}}, "feishu_unavailable", true, false},
 		{"transport is uncertain and pinned", []dmStep{{err: errDMTransport}}, "feishu_unavailable", true, true},
 		{"non-retryable server error is unknown", []dmStep{{err: errDMServer}}, "send_state_unknown", false, true},
+		{"rate limit behind a lost inner attempt is pinned", []dmStep{{err: errDMRateLimitAfterLoss}}, "feishu_unavailable", true, true},
+		{"rejection behind a lost inner attempt is unknown", []dmStep{{err: errDMRejectedAfterLoss}}, "send_state_unknown", false, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -543,5 +549,19 @@ func TestDirectPostRefIsNotAnotherProvidersReplyTarget(t *testing.T) {
 	}
 	if calls, _ := h.feishu.snapshot(); len(calls) != 1 {
 		t.Fatalf("Feishu calls = %d, want only the original send", len(calls))
+	}
+}
+
+func TestDirectPostWindowIsMeasuredFromTheRecordedIntent(t *testing.T) {
+	first := time.Now()
+	if directRetryWindowExhausted(first.Add(10*time.Minute), time.Second, first) {
+		t.Fatal("window closed after ten minutes")
+	}
+	// A record reloaded after a restart carries only wall time.
+	if !directRetryWindowExhausted(first.Add(2*time.Hour), time.Second, first.Round(0)) {
+		t.Fatal("window still open two wall-clock hours after the intent")
+	}
+	if !directRetryWindowExhausted(first.Add(time.Hour-time.Second), time.Second, first) {
+		t.Fatal("an attempt that could end past the hour must not start")
 	}
 }

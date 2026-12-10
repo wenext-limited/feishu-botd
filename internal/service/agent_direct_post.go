@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -66,11 +67,13 @@ func (c *directPostClaims) release(key string) {
 // and that no other target or thread/mention option is set.
 //
 // Every outcome is one of three kinds, and the error codes keep them apart:
-// definitely not sent (bad input, no grant, unsupported, Feishu rejected the
-// first attempt, conflict, the ledger could not record the intent), unknown
-// (feishu_unavailable or operation_in_flight, retry with the same
-// operation_id; send_state_unknown or send_retry_expired, never resend), and
-// sent (success, duplicate on a replay).
+// definitely not sent (bad input, no grant, unsupported, Feishu definitively
+// rejected the only attempt, the ledger could not record the intent),
+// unknown (feishu_unavailable, ownership_store_unavailable or
+// operation_in_flight, retry with the same operation_id; send_state_unknown
+// or send_retry_expired, never resend), and sent (success, duplicate on a
+// replay). operation_conflict means the operation id was already attempted,
+// so its message may exist: it is never a reason to resend under a new id.
 func (s *Service) postDirectMessage(ctx context.Context, provider, operationID, userID, markdown, summary string) (AgentPostReceipt, *notify.APIError) {
 	if !validDirectUserID(userID) {
 		return AgentPostReceipt{}, notify.BadRequest("invalid_user_id", "direct_user_id must be an open_id (ou_...)")
@@ -143,7 +146,7 @@ func (s *Service) postDirectMessage(ctx context.Context, provider, operationID, 
 		// only while the whole attempt still fits Feishu's UUID dedupe window,
 		// anchored at the first recorded intent, which is never later than the
 		// first real send.
-		if messageRetryWindowExhausted(now, cfg.SendTimeout, record.FirstAttempt) {
+		if directRetryWindowExhausted(now, cfg.SendTimeout, record.FirstAttempt) {
 			return AgentPostReceipt{}, closedAgentSendError("send_retry_expired")
 		}
 	} else {
@@ -174,9 +177,11 @@ func (s *Service) postDirectMessage(ctx context.Context, provider, operationID, 
 			// Cannot happen for one part; if it does, something was delivered
 			// and the operation is pinned exactly as an ambiguous failure.
 			return AgentPostReceipt{}, closedAgentSendError("send_state_unknown")
-		case isAmbiguousMessageFailure(err):
+		case directSendMayHaveDelivered(err):
 			// The record stays Attempting: only the same content may retry,
-			// and only inside the window.
+			// and only inside the window. This includes a definitive final
+			// error behind which the sender's own retries hid an uncertain
+			// earlier attempt.
 			if isRetryableMessageFailure(err) {
 				return AgentPostReceipt{}, notify.NewAPIError(502, "feishu_unavailable", "Feishu direct message outcome is unknown; retry with the same operation_id", true)
 			}
@@ -224,6 +229,26 @@ func (s *Service) postDirectMessage(ctx context.Context, provider, operationID, 
 	return AgentPostReceipt{MessageRef: messageRef, ThreadRef: threadRef}, nil
 }
 
+// directSendMayHaveDelivered reports whether a failed direct send may still
+// have created the message: the final answer was missing or a server error,
+// or the sender's internal retries passed through such an attempt first.
+func directSendMayHaveDelivered(err error) bool {
+	if isAmbiguousMessageFailure(err) {
+		return true
+	}
+	var sendErr *feishu.MessageSendError
+	return errors.As(err, &sendErr) && sendErr.EarlierAttemptUncertain
+}
+
+// directRetryWindowExhausted measures the time since the first recorded
+// intent on both the monotonic and the wall clock and closes the window when
+// either says it has passed: the monotonic clock stops while the host sleeps,
+// and Feishu's dedupe window runs on wall time.
+func directRetryWindowExhausted(now time.Time, sendTimeout time.Duration, firstAttempt time.Time) bool {
+	return messageRetryWindowExhausted(now, sendTimeout, firstAttempt) ||
+		messageRetryWindowExhausted(now.Round(0), sendTimeout, firstAttempt.Round(0))
+}
+
 // validDirectUserID accepts an open_id: the ou_ prefix and a conservative
 // identifier alphabet. Emails, union_ids and user_ids are refused.
 func validDirectUserID(userID string) bool {
@@ -239,7 +264,7 @@ func validDirectUserID(userID string) bool {
 }
 
 func directPostsUnsupported() *notify.APIError {
-	return notify.NewAPIError(412, "direct_posts_unsupported", "direct messages are not available for this provider", false)
+	return notify.NotImplemented("direct_posts_unsupported", "direct messages are not available for this provider")
 }
 
 func directPostStoreUnavailable() *notify.APIError {

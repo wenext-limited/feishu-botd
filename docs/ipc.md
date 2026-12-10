@@ -635,7 +635,10 @@ It requires `allow_direct_posts`, a grant independent of
 `allow_proactive_messages` (`PERMISSION_DENIED` without it), and rejects
 `reply_in_thread` and `mention_user_id` (`direct_target_option`) and a body
 that would split into several messages (`content_too_large`). Exactly one of
-the three targets must be set (`missing_target` / `invalid_target`). The
+the three targets must be set (`missing_target` / `invalid_target`). A
+daemon older than this field does not see it: it answers `PERMISSION_DENIED`
+to a provider without `allow_proactive_messages` and `missing_target` to one
+with it, and never sends. The
 response is the usual `message_ref`, `thread_ref`, and `duplicate`; the
 message is owned by the provider for 24 hours, so replies and reactions route
 back to it only, and its ref is not a reply target for later posts.
@@ -644,9 +647,9 @@ back to it only, and its ref is not a reply target for later posts.
 | --- | --- | --- |
 | `invalid_user_id` | `INVALID_ARGUMENT` | Not an open_id, or the app's own bot |
 | `direct_target_option` / `content_too_large` | `INVALID_ARGUMENT` | Thread or mention option set; body needs more than one message |
-| `direct_posts_unsupported` | `FAILED_PRECONDITION` | No `direct_message_app`, no ledger, or the app has no backend |
-| `direct_message_rejected` | `FAILED_PRECONDITION` | Feishu definitively refused the first attempt; nothing was sent and the operation id is released |
-| `operation_conflict` | `ALREADY_EXISTS` | The operation id was used with other content or another app |
+| `direct_posts_unsupported` | `UNIMPLEMENTED` | No `direct_message_app`, no ledger, or the app has no backend |
+| `direct_message_rejected` | `FAILED_PRECONDITION` | Feishu definitively refused the only attempt and no earlier attempt could have delivered; nothing was sent and the operation id is normally released |
+| `operation_conflict` | `ALREADY_EXISTS` | The operation id was already attempted with other content or another app; its message may exist, so never resend under a new id |
 | `direct_post_store_unavailable` | `UNAVAILABLE` | The intent could not be recorded; nothing was sent |
 | `feishu_unavailable`, `ownership_store_unavailable` | `UNAVAILABLE` | Outcome unknown; retry with the same `operation_id` |
 | `operation_in_flight` | `ABORTED` | Another attempt of this operation is running; retry |
@@ -657,7 +660,9 @@ intent to `state_dir/agent-direct-posts.json` before calling Feishu and keeps
 it for seven days, so after a restart a retry still replays the receipt, or
 reuses the first attempt's message UUID while Feishu's one-hour dedupe window
 (anchored at the recorded intent) can still cover it, and otherwise answers
-`send_retry_expired` rather than posting again. See
+`send_retry_expired` rather than posting again. A retry more than seven
+days after the first attempt is no longer recognized. A reply to the message
+arrives as `DIRECT` with `reply_to_message_ref` set. See
 [Approval direct messages](agent.md#approval-direct-messages).
 
 #### Agent proactive cards and pins
