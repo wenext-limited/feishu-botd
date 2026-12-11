@@ -165,3 +165,41 @@ func TestResponseReceiptCarriesMessageRef(t *testing.T) {
 		t.Fatalf("message ref = %q", receipt.MessageRef)
 	}
 }
+
+func TestVerdictReactionsRouteOnlyToTheOwnerWithTheirFeishuSpelling(t *testing.T) {
+	t.Parallel()
+	svc, owners := reactionService(t)
+	owners.owners["msgref_answer"] = ownership.Owner{Provider: "nous", ExpiresAt: time.Now().Add(time.Hour).Unix()}
+	nous, apiErr := svc.SubscribeAgentEvents(context.Background(), AgentSubscribeOptions{Provider: "nous", IncludeMessageReactions: true})
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	defer nous.Close()
+	other, apiErr := svc.SubscribeAgentEvents(context.Background(), AgentSubscribeOptions{Provider: "other", IncludeMessageReactions: true})
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	defer other.Close()
+
+	for i, emoji := range []string{"DONE", "CrossMark"} {
+		if apiErr := svc.DispatchAgentMessageReaction(context.Background(), AgentMessageReactionInput{
+			AppAlias: "support", DeliveryID: "delivery_reaction_verdict_" + emoji, MessageRef: "msgref_answer",
+			SenderID: "ou_actor", ReactionType: emoji, Operation: MessageReactionAdded,
+		}); apiErr != nil {
+			t.Fatalf("%d dispatch %s: %v", i, emoji, apiErr)
+		}
+		select {
+		case event := <-nous.C:
+			if event.MessageReaction == nil || event.MessageReaction.ReactionType != emoji {
+				t.Fatalf("event = %#v, want %s", event, emoji)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("owner did not receive %s", emoji)
+		}
+	}
+	select {
+	case event := <-other.C:
+		t.Fatalf("unrelated provider received a verdict reaction: %#v", event)
+	default:
+	}
+}

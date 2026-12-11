@@ -445,7 +445,7 @@ func (r *CommandReceiver) messageReaction(
 	if emoji != nil {
 		reactionType = strings.TrimSpace(deref(emoji.EmojiType))
 	}
-	if reactionType != "THUMBSUP" && reactionType != "ThumbsDown" {
+	if !forwardedReactionType(reactionType) {
 		return InboundMessageReaction{}, false
 	}
 	sender := reactionUserID(userID)
@@ -462,6 +462,24 @@ func (r *CommandReceiver) messageReaction(
 		ReactionType: reactionType,
 		Operation:    operation,
 	}, true
+}
+
+// forwardedReactionTypes are the approve and reject emoji forwarded to
+// providers, matched case-insensitively. Every other reaction is dropped at
+// the receiver, so a provider never learns more than these verdict-shaped
+// signals about who looked at its messages. The forwarded reaction_type is
+// Feishu's own spelling, unchanged.
+var forwardedReactionTypes = map[string]struct{}{
+	// Approve.
+	"THUMBSUP": {}, "OK": {}, "DONE": {}, "YES": {}, "JIAYI": {},
+	"CHECKMARK": {}, "CHECK": {}, "WHITE_CHECK_MARK": {},
+	// Reject.
+	"THUMBSDOWN": {}, "NO": {}, "CROSS": {}, "CROSSMARK": {}, "WRONG": {}, "X": {},
+}
+
+func forwardedReactionType(reactionType string) bool {
+	_, ok := forwardedReactionTypes[strings.ToUpper(reactionType)]
+	return ok
 }
 
 func reactionUserID(id *larkim.UserId) string {

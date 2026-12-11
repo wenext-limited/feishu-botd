@@ -67,3 +67,28 @@ func reactionDeletedEvent(eventID, messageID, emoji string) *larkim.P2MessageRea
 		},
 	}
 }
+
+func TestMessageReactionForwardsVerdictEmojiInFeishuSpelling(t *testing.T) {
+	t.Parallel()
+	r := NewCommandReceiver(CommandReceiverConfig{AppAlias: "support", AppID: "app", AppSecret: "secret"}, nil, nil)
+	for _, emoji := range []string{
+		"THUMBSUP", "ThumbsDown", "thumbsdown", "OK", "DONE", "Yes", "YES", "JIAYI",
+		"CheckMark", "CHECK", "WHITE_CHECK_MARK", "NO", "No", "CROSS", "CrossMark", "WRONG", "X",
+	} {
+		created, ok := r.MessageReactionFromCreatedEvent(reactionCreatedEvent("evt_"+emoji, "om_verdict", emoji))
+		if !ok || created.ReactionType != emoji {
+			t.Fatalf("%s: forwarded=%v type=%q, want forwarded unchanged", emoji, ok, created.ReactionType)
+		}
+		if created.MessageRef != MessageRefForApp("support", "om_verdict") || created.AppAlias != "support" {
+			t.Fatalf("%s: reaction lost its app binding: %#v", emoji, created)
+		}
+		if _, ok := r.MessageReactionFromDeletedEvent(reactionDeletedEvent("evt_del_"+emoji, "om_verdict", emoji)); !ok {
+			t.Fatalf("%s: removal was not forwarded", emoji)
+		}
+	}
+	for _, emoji := range []string{"SMILE", "HEART", "LAUGH", "OKR", "XX", "NOPE", "THUMBSUP2", "", "  "} {
+		if _, ok := r.MessageReactionFromCreatedEvent(reactionCreatedEvent("evt_"+emoji, "om", emoji)); ok {
+			t.Fatalf("%q was forwarded", emoji)
+		}
+	}
+}

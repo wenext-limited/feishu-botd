@@ -370,8 +370,12 @@ conversation. A configured `state_dir` is required to retain these ownership
 records and support mentionless replies.
 
 When `include_message_reactions = true`, the stream also receives native
-`THUMBSUP` and `ThumbsDown` reactions attached to messages authored by that
-same provider. Each event carries an opaque `message_ref`, the reacting
+approve and reject reactions attached to messages authored by that same
+provider: `THUMBSUP`, `OK`, `DONE`, `YES`, `JIAYI`, `CHECKMARK`, `CHECK`,
+`WHITE_CHECK_MARK`, `THUMBSDOWN`, `NO`, `CROSS`, `CROSSMARK`, `WRONG`, and `X`,
+matched case-insensitively and delivered in Feishu's own spelling (for
+example `ThumbsDown`, `CheckMark`); every other emoji is dropped. A consumer
+should ignore reaction types it does not interpret. Each event carries an opaque `message_ref`, the reacting
 `sender_id`, and `ADDED` or `REMOVED`; removal retracts the prior reaction and
 does not assert its opposite. Unknown messages are not broadcast. This selector
 requires `allow_message_reactions = true` and a configured `state_dir` so owner

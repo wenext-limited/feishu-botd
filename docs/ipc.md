@@ -401,8 +401,11 @@ frame). A file that fails any bound keeps its placeholder and a typed issue
 (`FILE_LIMIT`, `FILE_TOO_LARGE`, `TOTAL_FILE_LIMIT`, `FILE_UNREADABLE`)
 instead of failing the snapshot.
 
-Native reaction events contain `message_ref`, exact `reaction_type`
-(`THUMBSUP` or `ThumbsDown`), and `ADDED` or `REMOVED`. They route only to the
+Native reaction events contain `message_ref`, Feishu's exact
+`reaction_type` (one of the approve/reject emoji listed in
+[agent.md](agent.md), matched case-insensitively: `THUMBSUP`, `OK`, `DONE`,
+`YES`, `JIAYI`, `CHECKMARK`, `CHECK`, `WHITE_CHECK_MARK`, `THUMBSDOWN`, `NO`,
+`CROSS`, `CROSSMARK`, `WRONG`, `X`), and `ADDED` or `REMOVED`. They route only to the
 provider that authored that message. `state_dir` is mandatory when any provider
 is granted reactions; botd atomically persists the opaque ownership mapping for
 24 hours so a restart does not make old messages ownerless. Deleted reactions
