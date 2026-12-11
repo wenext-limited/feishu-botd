@@ -506,3 +506,43 @@ func (p *partialPostBackend) PostMessage(context.Context, feishu.PostMessageRequ
 	return feishu.PostedMessage{MessageIDs: append([]string(nil), p.accepted...)},
 		&feishu.MessageSendError{Operation: "message_create", Class: "transport", Retryable: true}
 }
+
+func TestPostAgentMessagePinsOperationWhenInnerRetryWasUncertain(t *testing.T) {
+	svc, backend, _ := commonsService(t)
+
+	// A rate limit behind a lost inner attempt stays retryable, but starts the
+	// one-hour UUID dedupe window instead of retrying forever.
+	backend.postErrs = []error{&feishu.MessageSendError{
+		Operation: "message_create", Class: "api_rejected", HTTPStatus: 429, Code: 99991400,
+		Retryable: true, EarlierAttemptUncertain: true,
+	}}
+	if _, apiErr := svc.PostAgentMessage(context.Background(), postInput("op-rl-uncertain")); apiErr == nil || apiErr.Code != "feishu_unavailable" || !apiErr.Retryable {
+		t.Fatalf("rate limit after uncertain attempt = %#v, want retryable feishu_unavailable", apiErr)
+	}
+	svc.agentPosts.mu.Lock()
+	op := svc.agentPosts.operations[agentPostKey{provider: "commons", operationID: "op-rl-uncertain"}]
+	if op == nil || op.ambiguousAt.IsZero() {
+		svc.agentPosts.mu.Unlock()
+		t.Fatalf("rate limit after uncertain attempt did not start ambiguity clock: %#v", op)
+	}
+	op.ambiguousAt = time.Now().Add(-messageUUIDDedupeWindow)
+	svc.agentPosts.mu.Unlock()
+	if _, apiErr := svc.PostAgentMessage(context.Background(), postInput("op-rl-uncertain")); apiErr == nil || apiErr.Code != "send_retry_expired" || apiErr.Retryable {
+		t.Fatalf("expired retry after uncertain rate limit = %#v, want send_retry_expired", apiErr)
+	}
+
+	// A definitive rejection behind a lost inner attempt cannot prove nothing
+	// was delivered: it closes as send_state_unknown and keeps the id pinned.
+	backend.postErrs = []error{&feishu.MessageSendError{
+		Operation: "message_create", Class: "api_rejected", HTTPStatus: 400, Code: 230002,
+		EarlierAttemptUncertain: true,
+	}}
+	if _, apiErr := svc.PostAgentMessage(context.Background(), postInput("op-rej-uncertain")); apiErr == nil || apiErr.Code != "send_state_unknown" || apiErr.Retryable {
+		t.Fatalf("rejection after uncertain attempt = %#v, want send_state_unknown", apiErr)
+	}
+	changed := postInput("op-rej-uncertain")
+	changed.Markdown = "different body"
+	if _, apiErr := svc.PostAgentMessage(context.Background(), changed); apiErr == nil || apiErr.Code != "operation_conflict" {
+		t.Fatalf("content change after uncertain rejection = %#v, want operation_conflict", apiErr)
+	}
+}

@@ -158,6 +158,28 @@ func TestConversationLeaseAmbiguousSendFailsClosedAfterRestart(t *testing.T) {
 	}
 }
 
+func TestConversationLeaseKeepsAmbiguityOnUncertainInnerRetry(t *testing.T) {
+	dir := t.TempDir()
+	backend := newFakeFollowUpBackend(&feishu.MessageSendError{
+		Operation: "message_create", Class: "api_rejected", HTTPStatus: 429, Code: 99991400,
+		Retryable: true, EarlierAttemptUncertain: true,
+	})
+	s := leasedService(t, dir, backend)
+	acquireLease(t, s)
+	input := leaseInput()
+	if _, apiErr := s.SendAgentFollowUp(context.Background(), input); apiErr == nil || apiErr.Code != "feishu_unavailable" || !apiErr.Retryable {
+		t.Fatalf("uncertain leased send = %v, want retryable feishu_unavailable", apiErr)
+	}
+	// Reload from disk: durable ambiguity must survive restart rather than
+	// being cleared by the final 429.
+	s = leasedService(t, dir, backend)
+	l := s.conversationLeases.entries[leaseKey("agent", "conv_follow_up", "task-1")]
+	op := l.route.operations[l.route.followUpOperationKeyLocked(input.Provider, input.OperationID)]
+	if op == nil || op.ambiguousAt.IsZero() {
+		t.Fatalf("reloaded leased op lost ambiguity: %#v", op)
+	}
+}
+
 func TestConversationLeaseRetiresCompletedOperationsWithoutExhaustion(t *testing.T) {
 	dir := t.TempDir()
 	backend := newFakeFollowUpBackend()

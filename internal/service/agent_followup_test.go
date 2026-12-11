@@ -561,3 +561,47 @@ func TestAgentFollowUpRouteKeepsRawIdentifiersPrivate(t *testing.T) {
 		t.Fatalf("conversation identity = %q", event.ConversationID)
 	}
 }
+
+func TestAgentFollowUpPinsOperationWhenInnerRetryWasUncertain(t *testing.T) {
+	// Rate limit behind a lost inner attempt must start the ambiguity clock.
+	backend := newFakeFollowUpBackend(&feishu.MessageSendError{
+		Operation: "message_create", Class: "api_rejected", HTTPStatus: 429, Code: 99991400,
+		Retryable: true, EarlierAttemptUncertain: true,
+	})
+	svc := newFollowUpTestService(backend)
+	seedFollowUpConversation(t, svc, "agent", groupFollowUpPrompt())
+
+	if _, apiErr := sendFollowUp(t, svc, "agent", "conv_follow_up", "op-rl-uncertain", "Research finished."); apiErr == nil || apiErr.Code != "feishu_unavailable" || !apiErr.Retryable {
+		t.Fatalf("rate limit after uncertain attempt = %v, want retryable feishu_unavailable", apiErr)
+	}
+	route := followUpRoute(t, svc, "conv_follow_up")
+	route.mu.Lock()
+	op := route.operations["op-rl-uncertain"]
+	ambiguous := op != nil && !op.ambiguousAt.IsZero()
+	if ambiguous {
+		op.ambiguousAt = time.Now().Add(-messageUUIDDedupeWindow)
+	}
+	route.mu.Unlock()
+	if !ambiguous {
+		t.Fatalf("rate limit after uncertain attempt did not start ambiguity clock: %#v", op)
+	}
+	if _, apiErr := sendFollowUp(t, svc, "agent", "conv_follow_up", "op-rl-uncertain", "Research finished."); apiErr == nil || apiErr.Code != "send_retry_expired" || apiErr.Retryable {
+		t.Fatalf("expired retry after uncertain rate limit = %v, want send_retry_expired", apiErr)
+	}
+
+	// Definitive rejection behind a lost inner attempt must keep the operation
+	// pinned and report send_state_unknown instead of releasing the id.
+	backend2 := newFakeFollowUpBackend(&feishu.MessageSendError{
+		Operation: "message_create", Class: "api_rejected", HTTPStatus: 400, Code: 230001,
+		EarlierAttemptUncertain: true,
+	})
+	svc2 := newFollowUpTestService(backend2)
+	seedFollowUpConversation(t, svc2, "agent", groupFollowUpPrompt())
+
+	if _, apiErr := sendFollowUp(t, svc2, "agent", "conv_follow_up", "op-rej-uncertain", "Malformed."); apiErr == nil || apiErr.Code != "send_state_unknown" || apiErr.Retryable {
+		t.Fatalf("rejection after uncertain attempt = %v, want send_state_unknown", apiErr)
+	}
+	if _, apiErr := sendFollowUp(t, svc2, "agent", "conv_follow_up", "op-rej-uncertain", "Corrected."); apiErr == nil || apiErr.Code != "operation_conflict" {
+		t.Fatalf("content change after uncertain rejection = %v, want operation_conflict", apiErr)
+	}
+}

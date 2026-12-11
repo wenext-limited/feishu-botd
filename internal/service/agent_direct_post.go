@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -177,7 +176,7 @@ func (s *Service) postDirectMessage(ctx context.Context, provider, operationID, 
 			// Cannot happen for one part; if it does, something was delivered
 			// and the operation is pinned exactly as an ambiguous failure.
 			return AgentPostReceipt{}, closedAgentSendError("send_state_unknown")
-		case directSendMayHaveDelivered(err):
+		case isAmbiguousMessageFailure(err):
 			// The record stays Attempting: only the same content may retry,
 			// and only inside the window. This includes a definitive final
 			// error behind which the sender's own retries hid an uncertain
@@ -227,17 +226,6 @@ func (s *Service) postDirectMessage(ctx context.Context, provider, operationID, 
 		s.logger.Warn("direct post ledger completion failed", "correlation", opaqueLogCorrelationID("direct-post", correlation))
 	}
 	return AgentPostReceipt{MessageRef: messageRef, ThreadRef: threadRef}, nil
-}
-
-// directSendMayHaveDelivered reports whether a failed direct send may still
-// have created the message: the final answer was missing or a server error,
-// or the sender's internal retries passed through such an attempt first.
-func directSendMayHaveDelivered(err error) bool {
-	if isAmbiguousMessageFailure(err) {
-		return true
-	}
-	var sendErr *feishu.MessageSendError
-	return errors.As(err, &sendErr) && sendErr.EarlierAttemptUncertain
 }
 
 // directRetryWindowExhausted measures the time since the first recorded

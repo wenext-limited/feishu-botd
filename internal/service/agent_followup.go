@@ -176,11 +176,14 @@ func (s *Service) sendAgentFollowUpOnRoute(ctx context.Context, in SendAgentFoll
 			route.operations[route.followUpOperationKeyLocked(provider, operationID)].ambiguousAt = priorAmbiguity
 			route.mu.Unlock()
 		}
-		route.abortFollowUp(provider, operationID, err, time.Now())
+		ambiguous := route.abortFollowUp(provider, operationID, err, time.Now())
 		if persist != nil {
 			if err := persist(); err != nil {
 				return AgentFollowUpReceipt{}, leaseUnavailable()
 			}
+		}
+		if ambiguous && !isRetryableMessageFailure(err) {
+			return AgentFollowUpReceipt{}, closedAgentSendError("send_state_unknown")
 		}
 		return AgentFollowUpReceipt{}, agentMessageCallError(err, "Feishu follow-up send failed")
 	}
@@ -314,13 +317,13 @@ func (r *agentConversationRoute) commitFollowUp(provider, operationID string) {
 	}
 }
 
-func (r *agentConversationRoute) abortFollowUp(provider, operationID string, err error, now time.Time) {
+func (r *agentConversationRoute) abortFollowUp(provider, operationID string, err error, now time.Time) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	key := r.followUpOperationKeyLocked(provider, operationID)
 	op, ok := r.operations[key]
 	if !ok {
-		return
+		return false
 	}
 	op.pending = false
 	switch {
@@ -335,11 +338,13 @@ func (r *agentConversationRoute) abortFollowUp(provider, operationID string, err
 		// Nothing was delivered and no earlier attempt is in doubt, so release
 		// the id and let a corrected request reuse it.
 		delete(r.operations, key)
+		return false
 	default:
 		// A definitive rejection after an ambiguous attempt cannot prove the
 		// earlier attempt failed. Keep the record pinned to its fingerprint so
 		// only a byte-identical retry — which reuses the UUID — is possible.
 	}
+	return !op.ambiguousAt.IsZero()
 }
 
 func (b *agentBroker) lookupConversation(conversationID string, now time.Time) *agentConversationRoute {
@@ -564,10 +569,12 @@ func isAmbiguousMessageFailure(err error) bool {
 	if !answered {
 		return true
 	}
-	// A server error can be emitted after Feishu accepted the message. An
-	// explicit rate limit or IM code 230020 is a definitive temporary rejection
-	// and carries no such ambiguity.
-	return sendErr.HTTPStatus >= 500
+	// A server error can be emitted after Feishu accepted the message, and an
+	// inner retry may have failed ambiguously before Feishu rejected the final
+	// attempt. An explicit rate limit or IM code 230020 with no earlier
+	// uncertain attempt is a definitive temporary rejection and carries no such
+	// ambiguity.
+	return sendErr.HTTPStatus >= 500 || sendErr.EarlierAttemptUncertain
 }
 
 func agentMessageCallError(err error, message string) *notify.APIError {

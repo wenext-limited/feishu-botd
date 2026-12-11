@@ -210,7 +210,10 @@ func (s *Service) PostAgentMessage(ctx context.Context, in PostAgentMessageInput
 			}
 			return AgentPostReceipt{}, notify.NewAPIError(412, "send_state_unknown", "Feishu accepted only part of the proactive message", false)
 		}
-		s.agentPosts.abort(provider, operationID, err, time.Now())
+		ambiguous := s.agentPosts.abort(provider, operationID, err, time.Now())
+		if ambiguous && !isRetryableMessageFailure(err) {
+			return AgentPostReceipt{}, closedAgentSendError("send_state_unknown")
+		}
 		return AgentPostReceipt{}, agentMessageCallError(err, "Feishu proactive message send failed")
 	}
 	if len(posted.MessageIDs) == 0 {
@@ -531,19 +534,20 @@ func (l *agentPostLedger) release(provider, operationID string) {
 // operation to its content and starts the UUID-window clock, a definitive
 // temporary rejection keeps it for a same-UUID retry, and a definitive
 // rejection with nothing in doubt releases the id.
-func (l *agentPostLedger) abort(provider, operationID string, err error, now time.Time) {
-	l.abortClassified(provider, operationID, err == nil || isAmbiguousMessageFailure(err), err != nil && isRetryableMessageFailure(err), now)
+func (l *agentPostLedger) abort(provider, operationID string, err error, now time.Time) bool {
+	return l.abortClassified(provider, operationID, err == nil || isAmbiguousMessageFailure(err), err != nil && isRetryableMessageFailure(err), now)
 }
 
 // abortClassified is abort for a caller that classifies its own failure: a
-// card send fails with CardKit errors, not message send errors.
-func (l *agentPostLedger) abortClassified(provider, operationID string, ambiguous, retryable bool, now time.Time) {
+// card send fails with CardKit errors, not message send errors. It reports
+// whether the operation remains pinned with an uncertain earlier attempt.
+func (l *agentPostLedger) abortClassified(provider, operationID string, ambiguous, retryable bool, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	key := agentPostKey{provider: provider, operationID: operationID}
 	op, ok := l.operations[key]
 	if !ok {
-		return
+		return false
 	}
 	op.pending = false
 	switch {
@@ -554,5 +558,7 @@ func (l *agentPostLedger) abortClassified(provider, operationID string, ambiguou
 	case retryable:
 	case op.ambiguousAt.IsZero():
 		delete(l.operations, key)
+		return false
 	}
+	return !op.ambiguousAt.IsZero()
 }
