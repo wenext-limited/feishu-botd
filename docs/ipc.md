@@ -238,9 +238,11 @@ Disallowed handles return the same `unknown_delivery`, `unknown_response`, or
   authored by that provider;
 - `include_ambient_messages = true` for every human text message in the group
   chats the provider is granted, addressed to the bot or not;
-- `include_bot_messages = true` for group mentions and owned replies from the
-  bots an app allowlists in `commands.allowed_bot_sender_open_ids` (requires
-  `allow_bot_messages`; see [Messages from other bots](agent.md#messages-from-other-bots)).
+- `include_bot_messages = true` is not a selector on its own: it lets the
+  subscription's `commands` and `include_unmatched_messages` also match group
+  mentions and owned replies from the bots an app allowlists in
+  `commands.allowed_bot_sender_open_ids` (requires `allow_bot_messages`; see
+  [Messages from other bots](agent.md#messages-from-other-bots)).
 
 The `provider` must match the identity authenticated by the provider bearer;
 the general notification bearer cannot use an agent RPC. The daemon also checks
@@ -320,7 +322,7 @@ addressing and every provider:
 | `thread_root_message_ref` | `message_ref` of the thread's root, bot- or human-authored; empty outside a thread and on the root itself. It is Feishu's `root_id`, so a reply to a reply still names the root. |
 | `addressing` | `DIRECT` (p2p), `MENTION` (group message mentioning the bot), `REPLY` (unmentioned reply to an agent-owned message), or `AMBIENT`. |
 | `mentions` | People, not bots, the message mentions, in order of appearance and without repeats: opaque `user_id` in the `sender_id` / `mention_user_id` space plus the event's display `name`. Populated only for a provider holding `allow_ambient_messages`. |
-| `bot_mentions` (13) | Other bots the message mentions, in order and without repeats: `key` (the placeholder in the raw text, e.g. `@_user_2`), `user_id` (the bot's open_id as the receiving app sees it), and the display `name`. This app's own bot is never listed. Populated only for a provider holding `allow_bot_messages`. |
+| `bot_mentions` (13) | Other bots the message mentions, in order and without repeats: `key` (the placeholder in the raw text, e.g. `@_user_2`), `user_id` (the bot's open_id as the receiving app sees it), and the display `name`. This app's own bot is not listed when the app configures its bot identity. Populated only for a provider holding `allow_bot_messages`. |
 
 `InboundAgentEvent.sender_kind` (field 6) is `SENDER_KIND_PERSON` for a
 message Feishu attributes to a user, `SENDER_KIND_BOT` for an allowlisted bot
@@ -416,7 +418,7 @@ Native reaction events contain `message_ref`, Feishu's exact
 [agent.md](agent.md), matched case-insensitively: `THUMBSUP`, `OK`, `DONE`,
 `YES`, `JIAYI`, `CHECKMARK`, `CHECK`, `WHITE_CHECK_MARK`, `THUMBSDOWN`, `NO`,
 `CROSS`, `CROSSMARK`, `WRONG`, `X`), and `ADDED` or `REMOVED`. A reaction
-whose `operator_type` is not `user` (a bot's) is dropped. They route only to the
+whose `operator_type` is set to anything but `user` (a bot's) is dropped. They route only to the
 provider that authored that message. `state_dir` is mandatory when any provider
 is granted reactions; botd atomically persists the opaque ownership mapping for
 24 hours so a restart does not make old messages ownerless. Deleted reactions

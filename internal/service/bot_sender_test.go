@@ -173,7 +173,10 @@ func TestBotSenderIsRateLimitedPerChat(t *testing.T) {
 	var limiter botSenderLimiter
 	start := time.Now()
 	for i := 0; i < botSenderBurst; i++ {
-		limiter.allow("a", "c", "b", start)
+		if !limiter.allow("a", "c", "b", start) {
+			t.Fatal("limited before the burst was used")
+		}
+		limiter.charge("a", "c", "b", start)
 	}
 	if limiter.allow("a", "c", "b", start.Add(botSenderWindow-time.Millisecond)) {
 		t.Fatal("limit lifted inside the window")
@@ -200,5 +203,38 @@ func TestBotSenderNeverTriggersAnEmailLookup(t *testing.T) {
 	}
 	if n := backend.lookups(); n != 0 {
 		t.Fatalf("email lookups for a bot = %d, want 0", n)
+	}
+}
+
+func TestBotSenderIsChargedOnlyForDeliveries(t *testing.T) {
+	svc, _ := botSenderService(t)
+	fan := mustSubscribeAgent(t, svc, AgentSubscribeOptions{Provider: "speakerfan", IncludeUnmatchedMessages: true, IncludeBotMessages: true})
+	// Feishu redelivering one event many times costs one delivery.
+	for i := 0; i < botSenderBurst*2; i++ {
+		mustDispatchAgentPrompt(t, svc, botGroupMessage("delivery_redelivered", "om_redelivered"))
+	}
+	receiveAgentEvent(t, fan)
+	// A reply nobody may receive costs nothing either.
+	for i := 0; i < botSenderBurst*2; i++ {
+		in := botGroupMessage("delivery_unowned_"+string(rune('a'+i)), "om_unowned_"+string(rune('a'+i)))
+		in.UnmentionedReply = true
+		in.Metadata["parent_id"] = "om_nobody"
+		mustDispatchAgentPrompt(t, svc, in)
+	}
+	assertNoAgentEvent(t, fan)
+	if !svc.botSenderLimiter.allow("support", "ops", "ou_speaker", time.Now()) {
+		t.Fatal("redeliveries and undelivered messages used up the bot's budget")
+	}
+}
+
+func TestBotMessagesFlagSelectsNothingOnItsOwn(t *testing.T) {
+	svc, _ := botSenderService(t)
+	if _, apiErr := svc.SubscribeAgentEvents(context.Background(), AgentSubscribeOptions{Provider: "speakerfan", IncludeBotMessages: true}); apiErr == nil || apiErr.Code != "missing_subscription" {
+		t.Fatalf("bot-only subscription = %v, want missing_subscription", apiErr)
+	}
+	exact := mustSubscribeAgent(t, svc, AgentSubscribeOptions{Provider: "speakerfan", Commands: []string{"status"}, IncludeBotMessages: true})
+	mustDispatchAgentPrompt(t, svc, botGroupMessage("delivery_exact", "om_exact"))
+	if event := receiveAgentEvent(t, exact); event.SenderKind != AgentSenderKindBot {
+		t.Fatalf("exact-command bot event = %#v", event)
 	}
 }

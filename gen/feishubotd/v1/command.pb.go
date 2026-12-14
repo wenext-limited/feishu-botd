@@ -958,9 +958,11 @@ type SubscribeAgentEventsRequest struct {
 	// agent-owned message) is delivered once, with the addressed variant.
 	// Requires the app's im:message.group_msg scope.
 	IncludeAmbientMessages bool `protobuf:"varint,6,opt,name=include_ambient_messages,json=includeAmbientMessages,proto3" json:"include_ambient_messages,omitempty"`
-	// Group messages from other bots: a mention of this app's bot, or a reply
-	// to this provider's own message, sent by a bot listed in the app's
-	// commands.allowed_bot_sender_open_ids. Requires allow_bot_messages.
+	// Lets commands and include_unmatched_messages also match group messages
+	// from other bots: a mention of this app's bot, or a reply to this
+	// provider's own message, sent by a bot listed in the app's
+	// commands.allowed_bot_sender_open_ids. It selects nothing on its own.
+	// Requires allow_bot_messages.
 	// Never ambient, never a direct message, and never with sender_email or
 	// sender_identity; InboundAgentEvent.sender_kind is SENDER_KIND_BOT. botd
 	// drops every other non-human sender and limits each bot per chat.
@@ -1292,7 +1294,8 @@ type InboundAgentMessage struct {
 	// granted allow_bot_messages; empty for every other provider. key is the
 	// placeholder the raw text carries (for example "@_user_2"), so a
 	// provider can tell which bot it names and mention it back natively by
-	// user_id. This app's own bot is never listed.
+	// user_id. This app's own bot is not listed when the app configures its
+	// bot identity (bot_open_id, bot_user_id, bot_union_id, or bot_names).
 	BotMentions   []*InboundBotMention `protobuf:"bytes,13,rep,name=bot_mentions,json=botMentions,proto3" json:"bot_mentions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

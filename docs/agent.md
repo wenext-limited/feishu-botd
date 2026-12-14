@@ -418,10 +418,13 @@ receives for it (an admin can read it from `mentions[].id.open_id` of an
 event in which someone mentions that bot). A non-empty list requires
 `bot_open_id`, and the app's own bot can never be listed or admitted. An
 allowlisted bot is heard only in groups, and only when it mentions this app's
-bot or replies to a message a provider owns; never in a direct chat, never as
-an ambient observation, never by legacy command subscribers or local scripts.
+bot or replies to a message a provider owns, and only by subscriptions whose
+`commands` or `include_unmatched_messages` would match it; never in a direct
+chat, never as an ambient observation, never by legacy command subscribers or
+local scripts.
 It gets no `sender_email` (no Contact lookup runs) and no `sender_identity`.
-Each bot may trigger at most 20 deliveries per chat per minute; the rest are
+Each bot may trigger at most 20 deliveries per chat per minute (a Feishu
+redelivery or a message nobody received does not count); the rest are
 dropped, so two bots mentioning each other cannot loop through botd without
 bound. A bot's reaction is never forwarded.
 
@@ -437,12 +440,16 @@ A provider granted `allow_bot_messages` also gets
 too: each other bot the message mentions, with its placeholder `key` (as the
 raw text carries it, e.g. `@_user_2`), its open_id as `user_id`, and its
 display `name`. That is what lets an agent asked "can you @Speaker?" mention
-that bot back natively. `mentions` keeps listing only people.
+that bot back natively. `mentions` keeps listing only people, and this app's
+own bot is left out of `bot_mentions` when the app configures its bot
+identity (`bot_open_id`, `bot_user_id`, `bot_union_id`, or `bot_names`).
 
-Upgrading changes one thing for existing deployments: a bot whose messages
-were forwarded before (for example an unmentioned reply in a topic another
-agent owns) is dropped until it is allowlisted and the receiving provider
-opts in.
+Upgrading changes three things for existing deployments: a bot whose
+messages were forwarded before (for example an unmentioned reply in a topic
+another agent owns) is dropped until it is allowlisted and the receiving
+provider opts in; a reaction Feishu attributes to an app is dropped; and only
+a sender Feishu types as `user` gets a `sender_email` lookup, so an untyped
+sender no longer does.
 
 ## Ambient observation and proactive posts
 

@@ -348,6 +348,9 @@ func (s *Service) DispatchCommand(ctx context.Context, in CommandInput) (int, *n
 	// provider that authored the parent, regardless of first-word command matches.
 	s.resolveSenderEmail(ctx, &in, replyProvider)
 	legacyDelivered, agentDelivered, ambientDelivered := s.dispatchInboundRoute(in, isDirect || isUnconfiguredGroup || ownedReply || in.BotSender, replyProvider, ambientOnly)
+	if in.BotSender && agentDelivered > 0 {
+		s.botSenderLimiter.charge(in.AppAlias, in.ChatAlias, in.SenderID, time.Now())
+	}
 	s.logger.Info("command dispatched",
 		"correlation", opaqueLogCorrelationID("command", in.DeliveryID),
 		"legacy_subscribers", legacyDelivered,

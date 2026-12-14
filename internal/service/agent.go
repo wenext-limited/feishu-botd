@@ -45,8 +45,9 @@ type AgentSubscribeOptions struct {
 	// IncludeAmbientMessages observes every human text message in the group
 	// chats the provider's configuration grants it, addressed or not.
 	IncludeAmbientMessages bool
-	// IncludeBotMessages opts this subscription into group mentions and
-	// owned replies from allowlisted bots (allow_bot_messages).
+	// IncludeBotMessages lets this subscription's commands and unmatched
+	// selectors also match group mentions and owned replies from allowlisted
+	// bots (allow_bot_messages). It selects nothing on its own.
 	IncludeBotMessages    bool
 	AllowedApps           []string
 	AllowedAppsConfigured bool
@@ -676,7 +677,7 @@ func (b *agentBroker) subscribe(in AgentSubscribeOptions) (*agentSubscriber, *no
 		}
 		commands[command] = struct{}{}
 	}
-	if len(commands) == 0 && !in.IncludeUnmatchedMessages && !in.IncludeCardActions && !in.IncludeMessageReactions && !in.IncludeAmbientMessages && !in.IncludeBotMessages {
+	if len(commands) == 0 && !in.IncludeUnmatchedMessages && !in.IncludeCardActions && !in.IncludeMessageReactions && !in.IncludeAmbientMessages {
 		return nil, notify.BadRequest("missing_subscription", "at least one agent event kind is required")
 	}
 
