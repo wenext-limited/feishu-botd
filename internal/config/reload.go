@@ -144,6 +144,7 @@ func KeepRestartOnly(running, next Config) Config {
 func normalizedApp(app AppConfig) AppConfig {
 	app.Channels = nilIfEmpty(app.Channels)
 	app.Commands.BotNames = nilIfEmptySlice(app.Commands.BotNames)
+	app.Commands.AllowedBotSenderOpenIDs = nilIfEmptySlice(app.Commands.AllowedBotSenderOpenIDs)
 	app.Commands.Scripts.AllowedChats = nilIfEmptySlice(app.Commands.Scripts.AllowedChats)
 	return app
 }

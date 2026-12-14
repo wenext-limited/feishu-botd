@@ -237,14 +237,17 @@ Disallowed handles return the same `unknown_delivery`, `unknown_response`, or
 - `include_message_reactions = true` for native thumbs attached to messages
   authored by that provider;
 - `include_ambient_messages = true` for every human text message in the group
-  chats the provider is granted, addressed to the bot or not.
+  chats the provider is granted, addressed to the bot or not;
+- `include_bot_messages = true` for group mentions and owned replies from the
+  bots an app allowlists in `commands.allowed_bot_sender_open_ids` (requires
+  `allow_bot_messages`; see [Messages from other bots](agent.md#messages-from-other-bots)).
 
 The `provider` must match the identity authenticated by the provider bearer;
 the general notification bearer cannot use an agent RPC. The daemon also checks
 requested selectors against that provider's `allowed_commands`,
 `allow_unmatched_messages`, `allow_card_actions`,
-`allow_message_reactions`, and `allow_ambient_messages` before registering the
-stream. Legacy streams additionally require `allow_legacy_commands`, and
+`allow_message_reactions`, `allow_ambient_messages`, and `allow_bot_messages`
+before registering the stream. Legacy streams additionally require `allow_legacy_commands`, and
 follow-up sends require `allow_follow_up_messages`. Attached topic reads require
 the independent, default-false `allow_attached_context` grant. Event candidates are then
 filtered by `allowed_apps` before exact-command/fallback arbitration. Grant
@@ -317,6 +320,13 @@ addressing and every provider:
 | `thread_root_message_ref` | `message_ref` of the thread's root, bot- or human-authored; empty outside a thread and on the root itself. It is Feishu's `root_id`, so a reply to a reply still names the root. |
 | `addressing` | `DIRECT` (p2p), `MENTION` (group message mentioning the bot), `REPLY` (unmentioned reply to an agent-owned message), or `AMBIENT`. |
 | `mentions` | People, not bots, the message mentions, in order of appearance and without repeats: opaque `user_id` in the `sender_id` / `mention_user_id` space plus the event's display `name`. Populated only for a provider holding `allow_ambient_messages`. |
+| `bot_mentions` (13) | Other bots the message mentions, in order and without repeats: `key` (the placeholder in the raw text, e.g. `@_user_2`), `user_id` (the bot's open_id as the receiving app sees it), and the display `name`. This app's own bot is never listed. Populated only for a provider holding `allow_bot_messages`. |
+
+`InboundAgentEvent.sender_kind` (field 6) is `SENDER_KIND_PERSON` for a
+message Feishu attributes to a user, `SENDER_KIND_BOT` for an allowlisted bot
+(whose open_id is then `sender_id`), and `SENDER_KIND_UNSPECIFIED` otherwise:
+card actions, reactions, an untyped sender, and every event from a daemon
+older than the field. Treat `UNSPECIFIED` as not a person.
 
 `reply_to_message_ref` keeps its meaning exactly: the parent's ref only when
 the receiving provider authored that parent. Raw message, thread, root, and
@@ -405,7 +415,8 @@ Native reaction events contain `message_ref`, Feishu's exact
 `reaction_type` (one of the approve/reject emoji listed in
 [agent.md](agent.md), matched case-insensitively: `THUMBSUP`, `OK`, `DONE`,
 `YES`, `JIAYI`, `CHECKMARK`, `CHECK`, `WHITE_CHECK_MARK`, `THUMBSDOWN`, `NO`,
-`CROSS`, `CROSSMARK`, `WRONG`, `X`), and `ADDED` or `REMOVED`. They route only to the
+`CROSS`, `CROSSMARK`, `WRONG`, `X`), and `ADDED` or `REMOVED`. A reaction
+whose `operator_type` is not `user` (a bot's) is dropped. They route only to the
 provider that authored that message. `state_dir` is mandatory when any provider
 is granted reactions; botd atomically persists the opaque ownership mapping for
 24 hours so a restart does not make old messages ownerless. Deleted reactions

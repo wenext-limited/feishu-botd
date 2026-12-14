@@ -176,6 +176,13 @@ type AgentProviderConfig struct {
 	AllowSenderEmail bool
 	// AllowSenderIdentity shares authenticated app/tenant/IDs, without a Contact lookup.
 	AllowSenderIdentity bool
+	// AllowBotMessages permits the provider to receive group mentions of, and
+	// replies to, its messages from the bots an app lists in
+	// commands.allowed_bot_sender_open_ids, and the bot mentions of every
+	// message it receives. The subscription must opt in too
+	// (include_bot_messages). Omission always denies; no bot message is ever
+	// ambient, direct, a legacy command, or given a sender email or identity.
+	AllowBotMessages bool
 	// WorkingReactionEmoji, when non-empty, is the Feishu emoji key (e.g.
 	// "OnIt") the daemon places on the triggering message for the duration of
 	// a response and removes once it closes. Entirely daemon-driven — the
@@ -196,13 +203,19 @@ type AgentProviderConfig struct {
 }
 
 type CommandConfig struct {
-	Enabled                     bool             `json:"enabled"`
-	AllowUnconfiguredGroupChats bool             `json:"allow_unconfigured_group_chats"`
-	BotOpenID                   string           `json:"bot_open_id"`
-	BotUserID                   string           `json:"bot_user_id"`
-	BotUnionID                  string           `json:"bot_union_id"`
-	BotNames                    []string         `json:"bot_names"`
-	Scripts                     ScriptExecConfig `json:"scripts"`
+	Enabled                     bool     `json:"enabled"`
+	AllowUnconfiguredGroupChats bool     `json:"allow_unconfigured_group_chats"`
+	BotOpenID                   string   `json:"bot_open_id"`
+	BotUserID                   string   `json:"bot_user_id"`
+	BotUnionID                  string   `json:"bot_union_id"`
+	BotNames                    []string `json:"bot_names"`
+	// AllowedBotSenderOpenIDs are the other bots, by open_id as this app sees
+	// them, whose group mentions and replies botd accepts. Every other
+	// non-human sender is dropped at ingress, and this app's own bot always
+	// is. An open_id is scoped to one app, so the list is per app. Non-empty
+	// requires bot_open_id, so the app can recognize itself.
+	AllowedBotSenderOpenIDs []string         `json:"allowed_bot_sender_open_ids"`
+	Scripts                 ScriptExecConfig `json:"scripts"`
 }
 
 // ScriptExecConfig enables running a local script for a registered inbound
@@ -453,6 +466,13 @@ func (c Config) ProviderAllowsAttachedContext(provider string) bool {
 func (c Config) ProviderAllowsSenderIdentity(provider string) bool {
 	providerCfg, configured := c.AgentProviders[strings.TrimSpace(provider)]
 	return configured && providerCfg.AllowSenderIdentity
+}
+
+// ProviderAllowsBotMessages is the explicit grant for allowlisted bot
+// senders and bot mentions. Omission always denies.
+func (c Config) ProviderAllowsBotMessages(provider string) bool {
+	providerCfg, configured := c.AgentProviders[strings.TrimSpace(provider)]
+	return configured && providerCfg.AllowBotMessages
 }
 
 // ProviderAllowsSenderEmail is an explicit personal-data grant: the sender's
@@ -774,6 +794,7 @@ func LoadFromEnv() (Config, error) {
 			AllowCreateChats:         providerCfg.AllowCreateChats,
 			AllowAdoptChats:          providerCfg.AllowAdoptChats,
 			AllowSenderEmail:         providerCfg.AllowSenderEmail,
+			AllowBotMessages:         providerCfg.AllowBotMessages,
 			AllowSenderIdentity:      providerCfg.AllowSenderIdentity,
 			WorkingReactionEmoji:     providerCfg.WorkingReactionEmoji,
 			WorkingReactionOverrides: providerCfg.WorkingReactionSenderOverrides,
@@ -955,6 +976,7 @@ type fileAgentProviderConfig struct {
 	AllowCreateChats        bool               `json:"allow_create_chats"`
 	AllowAdoptChats         bool               `json:"allow_adopt_chats"`
 	AllowSenderEmail        bool               `json:"allow_sender_email"`
+	AllowBotMessages        bool               `json:"allow_bot_messages"`
 	AllowSenderIdentity     bool               `json:"allow_sender_identity"`
 	WorkingReactionEmoji    string             `json:"working_reaction_emoji"`
 	// WorkingReactionSenderOverrides maps a sender's Feishu display name to a
@@ -1102,6 +1124,7 @@ func normalizeCommandConfig(in CommandConfig) CommandConfig {
 		BotUserID:                   strings.TrimSpace(in.BotUserID),
 		BotUnionID:                  strings.TrimSpace(in.BotUnionID),
 		BotNames:                    normalizeList(in.BotNames),
+		AllowedBotSenderOpenIDs:     normalizeOpenIDList(in.AllowedBotSenderOpenIDs),
 		Scripts:                     normalizeScriptExecConfig(in.Scripts),
 	}
 }
@@ -1114,6 +1137,7 @@ func cloneCommandConfig(in CommandConfig) CommandConfig {
 		BotUserID:                   in.BotUserID,
 		BotUnionID:                  in.BotUnionID,
 		BotNames:                    cloneStrings(in.BotNames),
+		AllowedBotSenderOpenIDs:     cloneStrings(in.AllowedBotSenderOpenIDs),
 		Scripts: ScriptExecConfig{
 			Enabled:        in.Scripts.Enabled,
 			Command:        in.Scripts.Command,
@@ -1380,6 +1404,7 @@ func hasLegacyAppSettings(commands CommandConfig, channels map[string]string) bo
 		commands.BotUserID != "" ||
 		commands.BotUnionID != "" ||
 		len(commands.BotNames) > 0 ||
+		len(commands.AllowedBotSenderOpenIDs) > 0 ||
 		commands.Scripts.Enabled ||
 		commands.Scripts.Command != "" ||
 		commands.Scripts.Dir != "" ||
@@ -1422,8 +1447,66 @@ func validateApps(apps map[string]AppConfig) error {
 		if err := validateAppScripts(alias, app); err != nil {
 			return err
 		}
+		if err := validateAllowedBotSenders(alias, app.Commands); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// validateAllowedBotSenders keeps the bot allowlist to exact open_ids, and
+// requires the app's own bot_open_id so ingress can always drop itself.
+func validateAllowedBotSenders(alias string, commands CommandConfig) error {
+	if len(commands.AllowedBotSenderOpenIDs) == 0 {
+		return nil
+	}
+	if commands.BotOpenID == "" {
+		return fmt.Errorf("app %q commands.allowed_bot_sender_open_ids requires commands.bot_open_id", alias)
+	}
+	for _, openID := range commands.AllowedBotSenderOpenIDs {
+		if !validOpenID(openID) {
+			return fmt.Errorf("app %q commands.allowed_bot_sender_open_ids entries must be open_ids (ou_...)", alias)
+		}
+		if openID == commands.BotOpenID {
+			return fmt.Errorf("app %q commands.allowed_bot_sender_open_ids must not list the app's own bot", alias)
+		}
+	}
+	return nil
+}
+
+// validOpenID accepts an ou_ open_id in a conservative identifier alphabet.
+func validOpenID(value string) bool {
+	if !strings.HasPrefix(value, "ou_") || len(value) <= len("ou_") || len(value) > 128 {
+		return false
+	}
+	for _, r := range value {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// normalizeOpenIDList trims and de-duplicates exactly: open_ids are
+// case-sensitive.
+func normalizeOpenIDList(in []string) []string {
+	seen := make(map[string]struct{}, len(in))
+	out := make([]string, 0, len(in))
+	for _, value := range in {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if _, ok := seen[value]; ok {
+			continue
+		}
+		seen[value] = struct{}{}
+		out = append(out, value)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func buildChannelRoutes(apps map[string]AppConfig) (map[string]string, map[string]ChannelRoute, error) {
@@ -1664,6 +1747,7 @@ func normalizeAgentProviderConfigs(in map[string]fileAgentProviderConfig) (map[s
 			AllowCreateChats:               providerCfg.AllowCreateChats,
 			AllowAdoptChats:                providerCfg.AllowAdoptChats,
 			AllowSenderEmail:               providerCfg.AllowSenderEmail,
+			AllowBotMessages:               providerCfg.AllowBotMessages,
 			AllowSenderIdentity:            providerCfg.AllowSenderIdentity,
 			WorkingReactionEmoji:           providerCfg.WorkingReactionEmoji,
 			WorkingReactionSenderOverrides: reactionOverrides,

@@ -73,7 +73,7 @@ func (c *commandServer) Respond(ctx context.Context, in *pb.RespondRequest) (*pb
 func (c *commandServer) SubscribeAgentEvents(in *pb.SubscribeAgentEventsRequest, stream pb.CommandService_SubscribeAgentEventsServer) error {
 	if err := authorizeAgentSubscription(
 		stream.Context(), in.GetProvider(), in.GetCommands(), in.GetIncludeUnmatchedMessages(), in.GetIncludeCardActions(), in.GetIncludeMessageReactions(),
-		in.GetIncludeAmbientMessages(),
+		in.GetIncludeAmbientMessages(), in.GetIncludeBotMessages(),
 	); err != nil {
 		return err
 	}
@@ -85,6 +85,7 @@ func (c *commandServer) SubscribeAgentEvents(in *pb.SubscribeAgentEventsRequest,
 		IncludeCardActions:       in.GetIncludeCardActions(),
 		IncludeMessageReactions:  in.GetIncludeMessageReactions(),
 		IncludeAmbientMessages:   in.GetIncludeAmbientMessages(),
+		IncludeBotMessages:       in.GetIncludeBotMessages(),
 		AllowedApps:              allowedApps,
 		AllowedAppsConfigured:    allowedAppsConfigured,
 	})
@@ -452,12 +453,24 @@ func commandToProto(cmd service.CommandInput) *pb.SubscribeResponse {
 	}
 }
 
+func senderKindToProto(kind service.AgentSenderKind) pb.SenderKind {
+	switch kind {
+	case service.AgentSenderKindPerson:
+		return pb.SenderKind_SENDER_KIND_PERSON
+	case service.AgentSenderKindBot:
+		return pb.SenderKind_SENDER_KIND_BOT
+	default:
+		return pb.SenderKind_SENDER_KIND_UNSPECIFIED
+	}
+}
+
 func agentEventToProto(event service.AgentEvent) *pb.SubscribeAgentEventsResponse {
 	out := &pb.InboundAgentEvent{
 		DeliveryId:     event.DeliveryID,
 		ConversationId: event.ConversationID,
 		ChatAlias:      event.ChatAlias,
 		SenderId:       event.SenderID,
+		SenderKind:     senderKindToProto(event.SenderKind),
 		Metadata:       event.Metadata,
 	}
 	if event.Message != nil {
@@ -474,6 +487,9 @@ func agentEventToProto(event service.AgentEvent) *pb.SubscribeAgentEventsRespons
 		}
 		for _, mention := range event.Message.Mentions {
 			message.Mentions = append(message.Mentions, &pb.InboundMention{UserId: mention.UserID, Name: mention.Name})
+		}
+		for _, mention := range event.Message.BotMentions {
+			message.BotMentions = append(message.BotMentions, &pb.InboundBotMention{Key: mention.Key, UserId: mention.UserID, Name: mention.Name})
 		}
 		out.Payload = &pb.InboundAgentEvent_Message{Message: message}
 	} else if event.CardAction != nil {

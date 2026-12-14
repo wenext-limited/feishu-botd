@@ -389,6 +389,61 @@ Legacy `InboundCommand.metadata` remains limited to `chat_type` and
 `message_type`. Raw event, message, thread, root, parent, card, and chat ids are
 still omitted from both public streams.
 
+## Messages from other bots
+
+By default botd drops every group message Feishu attributes to an app or bot
+(`sender_type` other than `user`) and every message carrying this app's own
+bot identity, before any consumer sees it. A sender with no type at all keeps
+its historical path but is marked `SENDER_KIND_UNSPECIFIED`, never a person.
+To let another bot address a provider — for example a Speaker bot answering
+in a topic another agent owns — both sides opt in:
+
+```json
+"apps": {
+  "support": {
+    "commands": {
+      "bot_open_id": "ou_this_apps_bot",
+      "allowed_bot_sender_open_ids": ["ou_speaker_as_seen_by_support"]
+    }
+  }
+},
+"agent_providers": {
+  "ibot": { "allow_unmatched_messages": true, "allow_bot_messages": true }
+}
+```
+
+`commands.allowed_bot_sender_open_ids` is per app because an open_id is
+scoped to the app that sees it: list each bot by the open_id this app
+receives for it (an admin can read it from `mentions[].id.open_id` of an
+event in which someone mentions that bot). A non-empty list requires
+`bot_open_id`, and the app's own bot can never be listed or admitted. An
+allowlisted bot is heard only in groups, and only when it mentions this app's
+bot or replies to a message a provider owns; never in a direct chat, never as
+an ambient observation, never by legacy command subscribers or local scripts.
+It gets no `sender_email` (no Contact lookup runs) and no `sender_identity`.
+Each bot may trigger at most 20 deliveries per chat per minute; the rest are
+dropped, so two bots mentioning each other cannot loop through botd without
+bound. A bot's reaction is never forwarded.
+
+A provider receives a bot's messages only with `allow_bot_messages` and a
+subscription that sets `include_bot_messages`; an owned reply from a bot
+reaches its owner only if the owner opted in, and nobody else. Every message
+event carries `InboundAgentEvent.sender_kind`: `SENDER_KIND_PERSON`,
+`SENDER_KIND_BOT` (then `sender_id` is the bot's open_id), or
+`SENDER_KIND_UNSPECIFIED`, which a provider must not treat as a person.
+
+A provider granted `allow_bot_messages` also gets
+`InboundAgentMessage.bot_mentions` on every message it receives, from people
+too: each other bot the message mentions, with its placeholder `key` (as the
+raw text carries it, e.g. `@_user_2`), its open_id as `user_id`, and its
+display `name`. That is what lets an agent asked "can you @Speaker?" mention
+that bot back natively. `mentions` keeps listing only people.
+
+Upgrading changes one thing for existing deployments: a bot whose messages
+were forwarded before (for example an unmentioned reply in a topic another
+agent owns) is dropped until it is allowlisted and the receiving provider
+opts in.
+
 ## Ambient observation and proactive posts
 
 Some providers are not chat agents but shared logs: they record what people say

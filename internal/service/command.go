@@ -55,6 +55,14 @@ type CommandInput struct {
 	// when HumanSender is also set. Both are daemon-private ingress state.
 	AmbientOnly bool `json:"-"`
 	HumanSender bool `json:"-"`
+	// BotSender marks a group mention or reply from a bot on the app's
+	// allowed_bot_sender_open_ids. It reaches only agent subscriptions of
+	// providers holding allow_bot_messages that opted in with
+	// include_bot_messages, and never gets a sender email or identity.
+	BotSender bool `json:"-"`
+	// BotMentions are the other bots the message mentions; only providers
+	// granted allow_bot_messages receive them.
+	BotMentions []AgentBotMention `json:"-"`
 
 	// NamedPrompt is Prompt with other people's mentions rendered inline as
 	// "@<name>". Mentions lists those people. Both reach only a provider that
@@ -224,6 +232,10 @@ func (s *Service) DispatchCommand(ctx context.Context, in CommandInput) (int, *n
 	if !in.HumanSender || !in.SenderIdentity.ValidFor(app.AppID, in.SenderID) {
 		in.SenderIdentity = nil
 	}
+	if in.HumanSender {
+		// The receiver never sets both; a person is never treated as a bot.
+		in.BotSender = false
+	}
 	explicitAppAlias := strings.TrimSpace(in.AppAlias)
 	in.AppAlias = effectiveAppAlias(in.AppAlias)
 	if explicitAppAlias != "" {
@@ -246,6 +258,7 @@ func (s *Service) DispatchCommand(ctx context.Context, in CommandInput) (int, *n
 	in.ChatID = strings.TrimSpace(in.ChatID)
 	in.NamedPrompt = strings.TrimSpace(in.NamedPrompt)
 	in.Mentions = boundedAgentMentions(in.Mentions)
+	in.BotMentions = boundedAgentBotMentions(in.BotMentions)
 	if !isGroupChatType(in.Metadata["chat_type"]) {
 		// Only a group has bystanders to observe.
 		in.AmbientOnly = false
@@ -257,6 +270,10 @@ func (s *Service) DispatchCommand(ctx context.Context, in CommandInput) (int, *n
 		return 0, notify.BadRequest("missing_channel", "chat_alias is required")
 	}
 	isDirect := in.ChatAlias == "direct" && in.Metadata["chat_type"] == "p2p"
+	if in.BotSender && (isDirect || !isGroupChatType(in.Metadata["chat_type"])) {
+		// A bot is heard only in a group, never in a direct chat.
+		return 0, nil
+	}
 	isUnconfiguredGroup := s.acceptsUnconfiguredGroup(in)
 	switch {
 	case isDirect:
@@ -304,6 +321,17 @@ func (s *Service) DispatchCommand(ctx context.Context, in CommandInput) (int, *n
 	// prompt. Without an ambient grant for this chat it is discarded exactly as
 	// before.
 	ambientOnly := in.AmbientOnly || in.UnmentionedReply && !ownedReply
+	if in.BotSender && ambientOnly {
+		// A bot is never observed, only heard when it addresses this bot or
+		// replies to a provider's own message.
+		return 0, nil
+	}
+	if in.BotSender && !s.botSenderLimiter.allow(in.AppAlias, in.ChatAlias, in.SenderID, time.Now()) {
+		s.logger.Info("bot sender rate limited",
+			"correlation", opaqueLogCorrelationID("command", in.DeliveryID),
+		)
+		return 0, nil
+	}
 	if ambientOnly && !s.ambientCandidate(in) {
 		if in.UnmentionedReply {
 			s.logger.Info("unowned group reply ignored",
@@ -319,7 +347,7 @@ func (s *Service) DispatchCommand(ctx context.Context, in CommandInput) (int, *n
 	// A reply to an owned message is also agent-only and stays pinned to the
 	// provider that authored the parent, regardless of first-word command matches.
 	s.resolveSenderEmail(ctx, &in, replyProvider)
-	legacyDelivered, agentDelivered, ambientDelivered := s.dispatchInboundRoute(in, isDirect || isUnconfiguredGroup || ownedReply, replyProvider, ambientOnly)
+	legacyDelivered, agentDelivered, ambientDelivered := s.dispatchInboundRoute(in, isDirect || isUnconfiguredGroup || ownedReply || in.BotSender, replyProvider, ambientOnly)
 	s.logger.Info("command dispatched",
 		"correlation", opaqueLogCorrelationID("command", in.DeliveryID),
 		"legacy_subscribers", legacyDelivered,
@@ -362,6 +390,37 @@ func boundedAgentMentions(in []AgentMention) []AgentMention {
 		mention.Name = strings.TrimSpace(mention.Name)
 		if mention.UserID == "" || len(mention.UserID) > maxAgentMentionUserIDSize {
 			continue
+		}
+		if len(mention.Name) > maxAgentMentionNameBytes {
+			mention.Name = ""
+		}
+		out = append(out, mention)
+		if len(out) == maxAgentMentions {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// boundedAgentBotMentions applies the receiver's bounds at the service
+// boundary: an entry needs an open_id, and over-long fields are dropped.
+func boundedAgentBotMentions(in []AgentBotMention) []AgentBotMention {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]AgentBotMention, 0, len(in))
+	for _, mention := range in {
+		mention.Key = strings.TrimSpace(mention.Key)
+		mention.UserID = strings.TrimSpace(mention.UserID)
+		mention.Name = strings.TrimSpace(mention.Name)
+		if mention.UserID == "" || len(mention.UserID) > maxAgentMentionUserIDSize {
+			continue
+		}
+		if len(mention.Key) > maxAgentMentionUserIDSize {
+			mention.Key = ""
 		}
 		if len(mention.Name) > maxAgentMentionNameBytes {
 			mention.Name = ""
@@ -750,6 +809,7 @@ func cloneCommandInput(in CommandInput) CommandInput {
 		}
 	}
 	out.Mentions = cloneAgentMentions(in.Mentions)
+	out.BotMentions = cloneAgentBotMentions(in.BotMentions)
 	return out
 }
 
@@ -762,6 +822,8 @@ func publicCommandInput(in CommandInput) CommandInput {
 	out.UnmentionedReply = false
 	out.AmbientOnly = false
 	out.HumanSender = false
+	out.BotSender = false
+	out.BotMentions = nil
 	// The legacy command stream predates mention identities and keeps its
 	// exact historical shape.
 	out.NamedPrompt = ""

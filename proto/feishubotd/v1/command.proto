@@ -197,7 +197,14 @@ message SubscribeAgentEventsRequest {
   // agent-owned message) is delivered once, with the addressed variant.
   // Requires the app's im:message.group_msg scope.
   bool include_ambient_messages = 6;
-  reserved 7 to 15;
+  // Group messages from other bots: a mention of this app's bot, or a reply
+  // to this provider's own message, sent by a bot listed in the app's
+  // commands.allowed_bot_sender_open_ids. Requires allow_bot_messages.
+  // Never ambient, never a direct message, and never with sender_email or
+  // sender_identity; InboundAgentEvent.sender_kind is SENDER_KIND_BOT. botd
+  // drops every other non-human sender and limits each bot per chat.
+  bool include_bot_messages = 7;
+  reserved 8 to 15;
 }
 
 message SubscribeAgentEventsResponse {
@@ -211,12 +218,23 @@ message InboundAgentEvent {
   string chat_alias = 3; // configured alias or "direct"; never a raw chat id
   string sender_id = 4; // opaque Feishu sender identity
   map<string, string> metadata = 5;
+  // Who sent a message event: a person, or an allowlisted bot (sender_id is
+  // then that bot's open_id as the receiving app sees it). UNSPECIFIED on
+  // card actions, reactions, and from daemons older than this field; treat
+  // it as not a person.
+  SenderKind sender_kind = 6;
   oneof payload {
     InboundAgentMessage message = 10;
     InboundCardAction card_action = 11;
     InboundMessageReaction message_reaction = 12;
   }
-  reserved 6 to 9, 13 to 31;
+  reserved 7 to 9, 13 to 31;
+}
+
+enum SenderKind {
+  SENDER_KIND_UNSPECIFIED = 0;
+  SENDER_KIND_PERSON = 1;
+  SENDER_KIND_BOT = 2;
 }
 
 message InboundAgentMessage {
@@ -264,6 +282,18 @@ message InboundAgentMessage {
   // Authenticated event identity, only for allow_sender_identity providers.
   // No Contact lookup, aliases, mentions or model text supply these fields.
   InboundAgentSenderIdentity sender_identity = 12;
+  // Other bots the message mentions, in order of appearance, for a provider
+  // granted allow_bot_messages; empty for every other provider. key is the
+  // placeholder the raw text carries (for example "@_user_2"), so a
+  // provider can tell which bot it names and mention it back natively by
+  // user_id. This app's own bot is never listed.
+  repeated InboundBotMention bot_mentions = 13;
+}
+
+message InboundBotMention {
+  string key = 1; // mention placeholder in text, e.g. "@_user_2"; may be empty
+  string user_id = 2; // the bot's open_id as the receiving app sees it
+  string name = 3; // display name as the event carried it; untrusted label
 }
 
 message InboundAgentSenderIdentity {

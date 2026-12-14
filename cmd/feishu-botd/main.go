@@ -263,6 +263,17 @@ func agentMentions(in []feishu.Mention) []service.AgentMention {
 	return out
 }
 
+func agentBotMentions(in []feishu.BotMention) []service.AgentBotMention {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]service.AgentBotMention, 0, len(in))
+	for _, mention := range in {
+		out = append(out, service.AgentBotMention{Key: mention.Key, UserID: mention.OpenID, Name: mention.Name})
+	}
+	return out
+}
+
 func startupTimeout(cfg config.Config) time.Duration {
 	if cfg.SendTimeout > 0 {
 		return cfg.SendTimeout

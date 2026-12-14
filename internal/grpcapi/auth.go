@@ -32,6 +32,7 @@ type providerPrincipal struct {
 	allowCoTProgress        bool
 	allowAgentReactions     bool
 	allowAmbientMessages    bool
+	allowBotMessages        bool
 	allowProactiveMessages  bool
 	allowDirectPosts        bool
 	allowPins               bool
@@ -85,6 +86,7 @@ func newProviderAuthenticator(providers map[string]config.AgentProviderConfig) p
 				allowCoTProgress:        providerCfg.AllowCoTProgress,
 				allowAgentReactions:     providerCfg.AllowAgentReactions,
 				allowAmbientMessages:    providerCfg.AllowAmbientMessages,
+				allowBotMessages:        providerCfg.AllowBotMessages,
 				allowProactiveMessages:  providerCfg.AllowProactiveMessages,
 				allowDirectPosts:        providerCfg.AllowDirectPosts,
 				allowPins:               providerCfg.AllowPins,
@@ -298,12 +300,12 @@ func authorizeLegacyResponse(ctx context.Context) (string, error) {
 	return principal.provider, nil
 }
 
-func authorizeAgentSubscription(ctx context.Context, requested string, commands []string, unmatched, actions, reactions, ambient bool) error {
+func authorizeAgentSubscription(ctx context.Context, requested string, commands []string, unmatched, actions, reactions, ambient, bots bool) error {
 	if err := requireProviderIdentity(ctx, requested); err != nil {
 		return err
 	}
 	principal, _ := authenticatedProvider(ctx)
-	if !commandsAllowed(principal, commands) || unmatched && !principal.allowUnmatchedMessages || actions && !principal.allowCardActions || reactions && !principal.allowMessageReactions || ambient && !principal.allowAmbientMessages {
+	if !commandsAllowed(principal, commands) || unmatched && !principal.allowUnmatchedMessages || actions && !principal.allowCardActions || reactions && !principal.allowMessageReactions || ambient && !principal.allowAmbientMessages || bots && !principal.allowBotMessages {
 		return providerScopeDenied(ctx)
 	}
 	return nil

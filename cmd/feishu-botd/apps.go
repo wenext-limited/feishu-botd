@@ -99,6 +99,7 @@ func (m *appManager) receiverConfig(alias string, app config.AppConfig) feishu.C
 		BotUserID:                   app.Commands.BotUserID,
 		BotUnionID:                  app.Commands.BotUnionID,
 		BotNames:                    app.Commands.BotNames,
+		AllowedBotSenderOpenIDs:     app.Commands.AllowedBotSenderOpenIDs,
 		AmbientChat: func(chatAlias string) bool {
 			return svc.Config().AmbientChatEnabled(alias, chatAlias)
 		},
@@ -131,6 +132,8 @@ func (m *appManager) installHandlers(alias string, receiver liveReceiver, app co
 				UnmentionedReply:  cmd.UnmentionedReply,
 				AmbientOnly:       cmd.AmbientOnly,
 				HumanSender:       cmd.HumanSender,
+				BotSender:         cmd.BotSender,
+				BotMentions:       agentBotMentions(cmd.BotMentions),
 				SenderIdentity:    cmd.SenderIdentity,
 				NamedPrompt:       cmd.NamedPrompt,
 				Mentions:          agentMentions(cmd.Mentions),

@@ -88,6 +88,10 @@ type Service struct {
 	// directPostClaims serializes one operation's attempts in-process.
 	directPosts      directPostStore
 	directPostClaims directPostClaims
+	// botSenderLimiter bounds how often one allowlisted bot can trigger
+	// deliveries in one chat, so two bots mentioning each other cannot loop
+	// unboundedly through botd.
+	botSenderLimiter botSenderLimiter
 	// The PostAgentCard ledger is separate so a card and a message never
 	// collide on one operation id.
 	agentCardPosts   *agentPostLedger
@@ -191,6 +195,9 @@ func newService(
 	agentBroker.allowsSenderIdentity = func(provider string) bool { return svc.cfg().ProviderAllowsSenderIdentity(provider) }
 	agentBroker.allowsSenderEmail = func(provider string) bool {
 		return svc.cfg().ProviderAllowsSenderEmail(provider)
+	}
+	agentBroker.allowsBotMessages = func(provider string) bool {
+		return svc.cfg().ProviderAllowsBotMessages(provider)
 	}
 	return svc
 }

@@ -18,7 +18,8 @@ const senderEmailLookupTimeout = 3 * time.Second
 // any failure leaves the address empty. Failures are logged once until the
 // next successful lookup, and never with the address or the sender's id.
 func (s *Service) resolveSenderEmail(ctx context.Context, in *CommandInput, replyProvider string) {
-	if in.SenderID == "" {
+	if in.SenderID == "" || !in.HumanSender {
+		// Only a person has a company address; a bot's lookup would only fail.
 		return
 	}
 	if replyProvider != "" {

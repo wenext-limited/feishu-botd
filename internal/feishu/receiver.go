@@ -33,7 +33,10 @@ type CommandReceiverConfig struct {
 	BotUserID                   string
 	BotUnionID                  string
 	BotNames                    []string
-	ChatTitleLookup             ChatTitleLookup
+	// AllowedBotSenderOpenIDs are the other bots whose group mentions and
+	// replies are admitted. Every other non-human sender is dropped here.
+	AllowedBotSenderOpenIDs []string
+	ChatTitleLookup         ChatTitleLookup
 
 	// RuntimeChatAlias resolves a chat a provider created or adopted with
 	// CreateAgentChat or AdoptAgentChat to its alias when no static channel
@@ -83,6 +86,13 @@ type InboundCommand struct {
 	// HumanSender is daemon-private ingress state: Feishu reported a user, not
 	// an app, as the sender. Ambient delivery requires it.
 	HumanSender bool `json:"-"`
+	// BotSender is daemon-private ingress state: the sender is a bot on the
+	// app's allowed_bot_sender_open_ids, in a group, mentioning this bot or
+	// replying. It is never set together with HumanSender.
+	BotSender bool `json:"-"`
+	// BotMentions are the other bots the message mentions, in order of
+	// appearance, with the mention key the raw text carries.
+	BotMentions []BotMention
 
 	// NamedPrompt is Prompt with other people's mentions rendered inline as
 	// "@<name>" rather than the legacy "@participant" (rich text) or raw
@@ -98,6 +108,15 @@ type InboundCommand struct {
 // carried, an untrusted label.
 type Mention struct {
 	UserID string
+	Name   string
+}
+
+// BotMention is one other bot a message mentions: Key is the placeholder the
+// plain text carries (for example "@_user_2"), OpenID the bot's open_id as
+// this app sees it, and Name an untrusted display label.
+type BotMention struct {
+	Key    string
+	OpenID string
 	Name   string
 }
 
@@ -254,6 +273,7 @@ type receiverSettings struct {
 	BotOpenID                   string
 	BotUserID                   string
 	BotUnionID                  string
+	allowedBotSenders           map[string]struct{}
 }
 
 // UpdateSettings applies cfg's channels, bot identity, and unconfigured
@@ -267,7 +287,18 @@ func (r *CommandReceiver) UpdateSettings(cfg CommandReceiverConfig) {
 		BotOpenID:                   cfg.BotOpenID,
 		BotUserID:                   cfg.BotUserID,
 		BotUnionID:                  cfg.BotUnionID,
+		allowedBotSenders:           openIDSet(cfg.AllowedBotSenderOpenIDs),
 	})
+}
+
+func openIDSet(values []string) map[string]struct{} {
+	set := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		if value = strings.TrimSpace(value); value != "" {
+			set[value] = struct{}{}
+		}
+	}
+	return set
 }
 
 func (r *CommandReceiver) settings() *receiverSettings {
@@ -419,7 +450,7 @@ func (r *CommandReceiver) MessageReactionFromCreatedEvent(event *larkim.P2Messag
 	if event == nil || event.Event == nil {
 		return InboundMessageReaction{}, false
 	}
-	return r.messageReaction(event.EventV2Base, event.Event.MessageId, event.Event.ReactionType, event.Event.UserId, MessageReactionAdded)
+	return r.messageReaction(event.EventV2Base, event.Event.MessageId, event.Event.ReactionType, event.Event.UserId, event.Event.OperatorType, MessageReactionAdded)
 }
 
 // MessageReactionFromDeletedEvent normalizes a native reaction-deleted event.
@@ -427,7 +458,7 @@ func (r *CommandReceiver) MessageReactionFromDeletedEvent(event *larkim.P2Messag
 	if event == nil || event.Event == nil {
 		return InboundMessageReaction{}, false
 	}
-	return r.messageReaction(event.EventV2Base, event.Event.MessageId, event.Event.ReactionType, event.Event.UserId, MessageReactionRemoved)
+	return r.messageReaction(event.EventV2Base, event.Event.MessageId, event.Event.ReactionType, event.Event.UserId, event.Event.OperatorType, MessageReactionRemoved)
 }
 
 func (r *CommandReceiver) messageReaction(
@@ -435,8 +466,13 @@ func (r *CommandReceiver) messageReaction(
 	messageID *string,
 	emoji *larkim.Emoji,
 	userID *larkim.UserId,
+	operatorType *string,
 	operation MessageReactionOperation,
 ) (InboundMessageReaction, bool) {
+	// Only a person's reaction is a verdict; a bot's never is.
+	if operator := strings.TrimSpace(deref(operatorType)); operator != "" && !strings.EqualFold(operator, "user") {
+		return InboundMessageReaction{}, false
+	}
 	eventID := ""
 	if base != nil && base.Header != nil {
 		eventID = strings.TrimSpace(base.Header.EventID)
@@ -620,6 +656,18 @@ func (r *CommandReceiver) CommandFromEvent(event *larkim.P2MessageReceiveV1) (In
 
 	mentionKeys := r.matchingMentionKeys(msg.Mentions)
 	humanSender := r.isHumanSender(event.Event.Sender)
+	botSender := !humanSender && r.isAllowedBotSender(event.Event.Sender)
+	if !humanSender && !botSender && (r.isOwnBot(event.Event.Sender) || senderTyped(event.Event.Sender)) {
+		// A sender Feishu typed as anything but a user (another bot not on
+		// the allowlist), or this app's own bot: nothing it says reaches any
+		// consumer. An untyped sender keeps its historical path, but is
+		// never treated as a person.
+		return InboundCommand{}, false
+	}
+	if botSender && chatType == "p2p" {
+		// A bot's direct message is never a command.
+		return InboundCommand{}, false
+	}
 	// A message in a thread is a reply too: the thread may be one an agent's
 	// card opened, and ingress decides that by ownership, not here.
 	unmentionedReply := chatType != "p2p" && len(mentionKeys) == 0 &&
@@ -684,6 +732,8 @@ func (r *CommandReceiver) CommandFromEvent(event *larkim.P2MessageReceiveV1) (In
 		UnmentionedReply:  unmentionedReply,
 		AmbientOnly:       ambientOnly,
 		HumanSender:       humanSender,
+		BotSender:         botSender,
+		BotMentions:       r.botMentions(msg.Mentions),
 		SenderIdentity:    senderIdentity(r.cfg.AppID, event.Event.Sender),
 		NamedPrompt:       namedPrompt,
 		Mentions:          mentions,
@@ -711,6 +761,79 @@ func (r *CommandReceiver) isHumanSender(sender *larkim.EventSender) bool {
 		}
 	}
 	return true
+}
+
+// senderTyped reports that Feishu stated the sender's type.
+func senderTyped(sender *larkim.EventSender) bool {
+	return sender != nil && strings.TrimSpace(deref(sender.SenderType)) != ""
+}
+
+// isOwnBot reports a sender carrying this app's own configured bot identity.
+func (r *CommandReceiver) isOwnBot(sender *larkim.EventSender) bool {
+	if sender == nil || sender.SenderId == nil {
+		return false
+	}
+	settings := r.settings()
+	for _, pair := range [][2]string{
+		{settings.BotOpenID, deref(sender.SenderId.OpenId)},
+		{settings.BotUserID, deref(sender.SenderId.UserId)},
+		{settings.BotUnionID, deref(sender.SenderId.UnionId)},
+	} {
+		if pair[0] != "" && pair[0] == strings.TrimSpace(pair[1]) {
+			return true
+		}
+	}
+	return false
+}
+
+// isAllowedBotSender reports an app sender on this app's bot allowlist. The
+// app's own bot never qualifies, whatever the list says.
+func (r *CommandReceiver) isAllowedBotSender(sender *larkim.EventSender) bool {
+	if sender == nil || sender.SenderId == nil {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(deref(sender.SenderType))) {
+	case "app", "bot":
+	default:
+		return false
+	}
+	openID := strings.TrimSpace(deref(sender.SenderId.OpenId))
+	settings := r.settings()
+	if openID == "" || openID == settings.BotOpenID {
+		return false
+	}
+	_, ok := settings.allowedBotSenders[openID]
+	return ok
+}
+
+// botMentions lists the other bots a message mentions, by open_id, without
+// repeats. The app's own mention is excluded.
+func (r *CommandReceiver) botMentions(mentions []*larkim.MentionEvent) []BotMention {
+	var out []BotMention
+	seen := make(map[string]struct{})
+	for _, mention := range mentions {
+		if mention == nil || !isBotMentionType(mention) || r.matchesBotMention(mention) || mention.Id == nil {
+			continue
+		}
+		openID := strings.TrimSpace(deref(mention.Id.OpenId))
+		if openID == "" || len(openID) > maxInboundMentionUserID || openID == r.settings().BotOpenID {
+			continue
+		}
+		if _, dup := seen[openID]; dup || len(out) >= maxInboundMentions {
+			continue
+		}
+		seen[openID] = struct{}{}
+		key := strings.TrimSpace(deref(mention.Key))
+		if len(key) > maxInboundMentionUserID {
+			key = ""
+		}
+		name := strings.TrimSpace(deref(mention.Name))
+		if len(name) > maxInboundMentionName {
+			name = strings.ToValidUTF8(name[:maxInboundMentionName], "")
+		}
+		out = append(out, BotMention{Key: key, OpenID: openID, Name: name})
+	}
+	return out
 }
 
 // namedPlainText renders a plain-text body's mention keys: this bot's own key

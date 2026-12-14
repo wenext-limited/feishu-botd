@@ -45,8 +45,11 @@ type AgentSubscribeOptions struct {
 	// IncludeAmbientMessages observes every human text message in the group
 	// chats the provider's configuration grants it, addressed or not.
 	IncludeAmbientMessages bool
-	AllowedApps            []string
-	AllowedAppsConfigured  bool
+	// IncludeBotMessages opts this subscription into group mentions and
+	// owned replies from allowlisted bots (allow_bot_messages).
+	IncludeBotMessages    bool
+	AllowedApps           []string
+	AllowedAppsConfigured bool
 }
 
 type AgentEvent struct {
@@ -54,6 +57,7 @@ type AgentEvent struct {
 	ConversationID  string
 	ChatAlias       string
 	SenderID        string
+	SenderKind      AgentSenderKind
 	Metadata        map[string]string
 	Message         *AgentMessage
 	CardAction      *AgentCardAction
@@ -83,6 +87,27 @@ type AgentMessage struct {
 	Addressing           AgentAddressing
 	// Mentions is populated only for a provider holding the ambient grant.
 	Mentions []AgentMention
+	// BotMentions is populated only for a provider holding allow_bot_messages.
+	BotMentions []AgentBotMention
+}
+
+// AgentSenderKind says who sent an event. Unspecified means botd could not
+// tell, as older daemons never could; it is never a person.
+type AgentSenderKind int
+
+const (
+	AgentSenderKindUnspecified AgentSenderKind = iota
+	AgentSenderKindPerson
+	AgentSenderKindBot
+)
+
+// AgentBotMention is one other bot a message mentions: the placeholder key
+// its plain text carries, its open_id as the receiving app sees it, and an
+// untrusted display name.
+type AgentBotMention struct {
+	Key    string
+	UserID string
+	Name   string
 }
 
 // AgentAddressing says why botd delivered a message to a provider.
@@ -392,6 +417,9 @@ type agentBroker struct {
 	// denies every provider.
 	allowsSenderEmail    func(provider string) bool
 	allowsSenderIdentity func(provider string) bool
+	// allowsBotMessages reports a provider's allow_bot_messages grant. Nil
+	// denies every provider.
+	allowsBotMessages func(provider string) bool
 }
 
 type messageObservation struct {
@@ -448,6 +476,7 @@ type agentSubscriber struct {
 	includeCardActions       bool
 	includeMessageReactions  bool
 	includeAmbientMessages   bool
+	includeBotMessages       bool
 	ch                       chan AgentEvent
 	reset                    *atomic.Bool
 }
@@ -647,7 +676,7 @@ func (b *agentBroker) subscribe(in AgentSubscribeOptions) (*agentSubscriber, *no
 		}
 		commands[command] = struct{}{}
 	}
-	if len(commands) == 0 && !in.IncludeUnmatchedMessages && !in.IncludeCardActions && !in.IncludeMessageReactions && !in.IncludeAmbientMessages {
+	if len(commands) == 0 && !in.IncludeUnmatchedMessages && !in.IncludeCardActions && !in.IncludeMessageReactions && !in.IncludeAmbientMessages && !in.IncludeBotMessages {
 		return nil, notify.BadRequest("missing_subscription", "at least one agent event kind is required")
 	}
 
@@ -664,6 +693,7 @@ func (b *agentBroker) subscribe(in AgentSubscribeOptions) (*agentSubscriber, *no
 		includeCardActions:       in.IncludeCardActions,
 		includeMessageReactions:  in.IncludeMessageReactions,
 		includeAmbientMessages:   in.IncludeAmbientMessages,
+		includeBotMessages:       in.IncludeBotMessages,
 		ch:                       make(chan AgentEvent, agentSubscriptionBuffer),
 		reset:                    &atomic.Bool{},
 	}
@@ -744,6 +774,12 @@ func (b *agentBroker) dispatchMessageForProvider(in CommandInput, provider strin
 		// disallowed exact subscriber must not suppress an allowed unmatched
 		// subscriber for this app.
 		if !sub.allowsApp(in.AppAlias) {
+			continue
+		}
+		// A bot's message reaches only a subscription that opted in, of a
+		// provider still holding the grant; an excluded subscriber must not
+		// suppress an eligible fallback either.
+		if in.BotSender && (!sub.includeBotMessages || b.allowsBotMessages == nil || !b.allowsBotMessages(sub.provider)) {
 			continue
 		}
 		if _, ok := sub.commands[in.Command]; ok {
@@ -840,6 +876,10 @@ func (b *agentBroker) dispatchAmbient(in CommandInput, skip map[string]struct{},
 	}
 	sent := make(map[string]struct{})
 	event := agentMessageEvent(in, AgentAddressingAmbient)
+	if in.BotSender {
+		// A bot is never observed.
+		return 0
+	}
 	for _, sub := range b.subscribers {
 		if !sub.includeAmbientMessages || !sub.allowsApp(in.AppAlias) {
 			continue
@@ -882,6 +922,7 @@ func agentMessageEvent(in CommandInput, addressing AgentAddressing) AgentEvent {
 		ConversationID: in.ConversationID,
 		ChatAlias:      in.ChatAlias,
 		SenderID:       in.SenderID,
+		SenderKind:     senderKindFor(in),
 		Metadata:       agentPublicMetadata(in.Metadata, in.AppAlias),
 		Message: &AgentMessage{
 			Text:                 in.Prompt,
@@ -909,6 +950,9 @@ func (b *agentBroker) eventForProvider(event AgentEvent, in CommandInput, provid
 		}
 		out.Message.Mentions = cloneAgentMentions(in.Mentions)
 	}
+	if out.Message != nil && len(in.BotMentions) > 0 && b.allowsBotMessages != nil && b.allowsBotMessages(provider) {
+		out.Message.BotMentions = cloneAgentBotMentions(in.BotMentions)
+	}
 	if out.Message != nil && in.SenderIdentity != nil && b.allowsSenderIdentity != nil && b.allowsSenderIdentity(provider) {
 		identity := *in.SenderIdentity
 		out.Message.SenderIdentity = &identity
@@ -917,6 +961,17 @@ func (b *agentBroker) eventForProvider(event AgentEvent, in CommandInput, provid
 		out.Message.SenderEmail = in.SenderEmail
 	}
 	return out
+}
+
+func senderKindFor(in CommandInput) AgentSenderKind {
+	switch {
+	case in.HumanSender:
+		return AgentSenderKindPerson
+	case in.BotSender:
+		return AgentSenderKindBot
+	default:
+		return AgentSenderKindUnspecified
+	}
 }
 
 func addressingFor(in CommandInput) AgentAddressing {
@@ -2173,6 +2228,7 @@ func cloneAgentEvent(in AgentEvent) AgentEvent {
 			message.SenderIdentity = &identity
 		}
 		message.Mentions = cloneAgentMentions(in.Message.Mentions)
+		message.BotMentions = cloneAgentBotMentions(in.Message.BotMentions)
 		out.Message = &message
 	}
 	if in.CardAction != nil {
@@ -2180,6 +2236,13 @@ func cloneAgentEvent(in AgentEvent) AgentEvent {
 		out.CardAction = &action
 	}
 	return out
+}
+
+func cloneAgentBotMentions(in []AgentBotMention) []AgentBotMention {
+	if len(in) == 0 {
+		return nil
+	}
+	return append([]AgentBotMention(nil), in...)
 }
 
 func cloneAgentMentions(in []AgentMention) []AgentMention {

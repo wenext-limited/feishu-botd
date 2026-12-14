@@ -59,7 +59,7 @@ func dispatchFrom(t *testing.T, svc *Service, deliveryID, senderID string) {
 	t.Helper()
 	mustDispatchAgentPrompt(t, svc, CommandInput{
 		DeliveryID: deliveryID, Command: "ask", Prompt: "ask", ChatAlias: "ops",
-		SenderID: senderID,
+		SenderID: senderID, HumanSender: true,
 		Metadata: map[string]string{"message_id": "om_" + deliveryID},
 	})
 }
