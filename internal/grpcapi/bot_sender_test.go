@@ -14,24 +14,38 @@ import (
 )
 
 func TestGRPCBotMessageSubscriptionRequiresTheGrant(t *testing.T) {
-	subscribe := func(provider config.AgentProviderConfig) error {
+	// Each subscription is ended by cancelling it, never by a deadline: gRPC
+	// sends a deadline to the server too, and whichever side notices it first
+	// decides whether the client sees DeadlineExceeded or a clean EOF.
+	subscribe := func(provider config.AgentProviderConfig) <-chan error {
 		conn, _ := startDirectPostServer(t, provider)
-		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-		defer cancel()
-		stream, err := pb.NewCommandServiceClient(conn).SubscribeAgentEvents(ctx, &pb.SubscribeAgentEventsRequest{
-			Provider: "fixture-agent", IncludeUnmatchedMessages: true, IncludeBotMessages: true,
-		})
-		if err == nil {
-			_, err = stream.Recv()
-		}
-		return err
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		ended := make(chan error, 1)
+		go func() {
+			stream, err := pb.NewCommandServiceClient(conn).SubscribeAgentEvents(ctx, &pb.SubscribeAgentEventsRequest{
+				Provider: "fixture-agent", IncludeUnmatchedMessages: true, IncludeBotMessages: true,
+			})
+			if err == nil {
+				_, err = stream.Recv()
+			}
+			ended <- err
+		}()
+		return ended
 	}
-	if err := subscribe(config.AgentProviderConfig{AllowUnmatchedMessages: true}); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("ungranted bot subscription = %v, want PermissionDenied", err)
+	select {
+	case err := <-subscribe(config.AgentProviderConfig{AllowUnmatchedMessages: true}):
+		if status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("ungranted bot subscription = %v, want PermissionDenied", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("ungranted bot subscription stayed open, want PermissionDenied")
 	}
 	// With the grant the stream opens and simply waits for events.
-	if err := subscribe(config.AgentProviderConfig{AllowUnmatchedMessages: true, AllowBotMessages: true}); status.Code(err) != codes.DeadlineExceeded {
+	select {
+	case err := <-subscribe(config.AgentProviderConfig{AllowUnmatchedMessages: true, AllowBotMessages: true}):
 		t.Fatalf("granted bot subscription = %v, want an open stream", err)
+	case <-time.After(300 * time.Millisecond):
 	}
 }
 
