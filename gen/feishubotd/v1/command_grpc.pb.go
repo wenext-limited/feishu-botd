@@ -28,6 +28,7 @@ const (
 	CommandService_FinishAgentResponse_FullMethodName             = "/feishubotd.v1.CommandService/FinishAgentResponse"
 	CommandService_ReplaceAgentResponse_FullMethodName            = "/feishubotd.v1.CommandService/ReplaceAgentResponse"
 	CommandService_UploadAgentImage_FullMethodName                = "/feishubotd.v1.CommandService/UploadAgentImage"
+	CommandService_SendAgentFile_FullMethodName                   = "/feishubotd.v1.CommandService/SendAgentFile"
 	CommandService_SendAgentFollowUp_FullMethodName               = "/feishubotd.v1.CommandService/SendAgentFollowUp"
 	CommandService_RetainAgentConversation_FullMethodName         = "/feishubotd.v1.CommandService/RetainAgentConversation"
 	CommandService_ReleaseAgentConversation_FullMethodName        = "/feishubotd.v1.CommandService/ReleaseAgentConversation"
@@ -78,6 +79,11 @@ type CommandServiceClient interface {
 	// client-streaming for the same reason GetAgentAttachedContext is server-
 	// streaming: image bytes must not be bounded by unary gRPC message limits.
 	UploadAgentImage(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[UploadAgentImageRequest, UploadAgentImageResponse], error)
+	// SendAgentFile sends one file beside an answer this provider started: an
+	// ordinary file message in a direct message, or a reply to the response card
+	// in a group or in a direct-message thread. botd picks the target from what
+	// it stored at Start. Requires allow_file_send.
+	SendAgentFile(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[SendAgentFileRequest, SendAgentFileResponse], error)
 	// SendAgentFollowUp posts one later message into a conversation that already
 	// delivered an agent event to this provider. This is the compatibility path
 	// when a terminal response handle is unavailable for in-place replacement.
@@ -290,6 +296,19 @@ func (c *commandServiceClient) UploadAgentImage(ctx context.Context, opts ...grp
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type CommandService_UploadAgentImageClient = grpc.ClientStreamingClient[UploadAgentImageRequest, UploadAgentImageResponse]
 
+func (c *commandServiceClient) SendAgentFile(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[SendAgentFileRequest, SendAgentFileResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &CommandService_ServiceDesc.Streams[4], CommandService_SendAgentFile_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[SendAgentFileRequest, SendAgentFileResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type CommandService_SendAgentFileClient = grpc.ClientStreamingClient[SendAgentFileRequest, SendAgentFileResponse]
+
 func (c *commandServiceClient) SendAgentFollowUp(ctx context.Context, in *SendAgentFollowUpRequest, opts ...grpc.CallOption) (*SendAgentFollowUpResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SendAgentFollowUpResponse)
@@ -464,6 +483,11 @@ type CommandServiceServer interface {
 	// client-streaming for the same reason GetAgentAttachedContext is server-
 	// streaming: image bytes must not be bounded by unary gRPC message limits.
 	UploadAgentImage(grpc.ClientStreamingServer[UploadAgentImageRequest, UploadAgentImageResponse]) error
+	// SendAgentFile sends one file beside an answer this provider started: an
+	// ordinary file message in a direct message, or a reply to the response card
+	// in a group or in a direct-message thread. botd picks the target from what
+	// it stored at Start. Requires allow_file_send.
+	SendAgentFile(grpc.ClientStreamingServer[SendAgentFileRequest, SendAgentFileResponse]) error
 	// SendAgentFollowUp posts one later message into a conversation that already
 	// delivered an agent event to this provider. This is the compatibility path
 	// when a terminal response handle is unavailable for in-place replacement.
@@ -582,6 +606,9 @@ func (UnimplementedCommandServiceServer) ReplaceAgentResponse(context.Context, *
 }
 func (UnimplementedCommandServiceServer) UploadAgentImage(grpc.ClientStreamingServer[UploadAgentImageRequest, UploadAgentImageResponse]) error {
 	return status.Errorf(codes.Unimplemented, "method UploadAgentImage not implemented")
+}
+func (UnimplementedCommandServiceServer) SendAgentFile(grpc.ClientStreamingServer[SendAgentFileRequest, SendAgentFileResponse]) error {
+	return status.Errorf(codes.Unimplemented, "method SendAgentFile not implemented")
 }
 func (UnimplementedCommandServiceServer) SendAgentFollowUp(context.Context, *SendAgentFollowUpRequest) (*SendAgentFollowUpResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SendAgentFollowUp not implemented")
@@ -775,6 +802,13 @@ func _CommandService_UploadAgentImage_Handler(srv interface{}, stream grpc.Serve
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type CommandService_UploadAgentImageServer = grpc.ClientStreamingServer[UploadAgentImageRequest, UploadAgentImageResponse]
+
+func _CommandService_SendAgentFile_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(CommandServiceServer).SendAgentFile(&grpc.GenericServerStream[SendAgentFileRequest, SendAgentFileResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type CommandService_SendAgentFileServer = grpc.ClientStreamingServer[SendAgentFileRequest, SendAgentFileResponse]
 
 func _CommandService_SendAgentFollowUp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SendAgentFollowUpRequest)
@@ -1131,6 +1165,11 @@ var CommandService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "UploadAgentImage",
 			Handler:       _CommandService_UploadAgentImage_Handler,
+			ClientStreams: true,
+		},
+		{
+			StreamName:    "SendAgentFile",
+			Handler:       _CommandService_SendAgentFile_Handler,
 			ClientStreams: true,
 		},
 	},
