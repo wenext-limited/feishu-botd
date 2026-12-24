@@ -108,6 +108,7 @@ openssl rand -base64 32 > /run/secrets/feishu-botd-example-agent-token
       "allow_attached_context": false,
       "allow_attached_video": false,
       "allow_attached_files": false,
+      "allow_file_only_messages": false,
       "allow_follow_up_messages": false,
       "allow_message_reactions": true,
       "allow_image_upload": false,
@@ -263,6 +264,10 @@ an independent grant.
 messages (a shared PDF, log, archive…) instead of the
 `[unsupported file: <name>]` placeholder. It defaults to false, is inert
 without `allow_attached_context`, and neither media grant implies the other.
+`allow_file_only_messages` additionally delivers a
+[file sent alone](#files-sent-alone-in-a-direct-message) in a direct message.
+It defaults to false and is inert without `allow_unmatched_messages`,
+`allow_attached_context`, and `allow_attached_files`.
 `allow_image_upload` separately permits the outbound image upload described
 below, and likewise defaults to false: it writes a durable tenant-side object
 from bytes the provider supplied.
@@ -994,6 +999,22 @@ files per snapshot (`FILE_LIMIT`, checked before download), 5 MiB per file
 bytes (`TOTAL_FILE_LIMIT`). A download or transport failure is
 `FILE_UNREADABLE`. Every one of these keeps the message's placeholder text and
 records its issue — a file never fails the snapshot.
+
+### Files sent alone in a direct message
+
+A Feishu file message has no text, so by default it triggers nothing: the file
+is readable only when a later text message quotes it or shares its thread. With
+`allow_file_only_messages`, a file a person sends in a direct message arrives as
+its own event through `include_unmatched_messages`, with `attachment_only =
+true` and empty `text`, `command`, and `command_text`. The event does not name
+the file. Call `GetAgentAttachedContext` with its `delivery_id` **on receipt**,
+because that access expires after 10 minutes; the triggering message's own file
+is in the snapshot, under the limits above.
+
+Each file message is one event, so three files are three events, and a file
+followed by a question is two. Files in groups, files from bots, and messages
+holding only an image, video, or audio still trigger nothing. Legacy commands
+and local scripts never see these events.
 
 ## Outbound images
 

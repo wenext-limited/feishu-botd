@@ -481,6 +481,7 @@ func agentEventToProto(event service.AgentEvent) *pb.SubscribeAgentEventsRespons
 			ThreadRootMessageRef: event.Message.ThreadRootMessageRef,
 			Addressing:           agentAddressingToProto(event.Message.Addressing),
 			SenderEmail:          event.Message.SenderEmail,
+			AttachmentOnly:       event.Message.AttachmentOnly,
 		}
 		if identity := event.Message.SenderIdentity; identity != nil {
 			message.SenderIdentity = &pb.InboundAgentSenderIdentity{AppId: identity.AppID, TenantKey: identity.TenantKey, SenderType: identity.SenderType, UnionId: identity.UnionID, OpenId: identity.OpenID, UserId: identity.UserID}

@@ -197,6 +197,9 @@ func newService(
 	agentBroker.allowsSenderEmail = func(provider string) bool {
 		return svc.cfg().ProviderAllowsSenderEmail(provider)
 	}
+	agentBroker.allowsFileOnly = func(provider string) bool {
+		return svc.cfg().ProviderAllowsFileOnlyMessages(provider)
+	}
 	agentBroker.allowsBotMessages = func(provider string) bool {
 		return svc.cfg().ProviderAllowsBotMessages(provider)
 	}

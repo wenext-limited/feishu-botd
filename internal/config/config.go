@@ -117,6 +117,11 @@ type AgentProviderConfig struct {
 	// takes effect together with AllowAttachedContext. See
 	// ProviderAllowsAttachedFiles.
 	AllowAttachedFiles bool
+	// AllowFileOnlyMessages permits the provider to receive a file a person
+	// sends alone in a direct message, as an event marked attachment_only with
+	// no text. It takes effect only with the grants needed to hear such a
+	// message and read the file; see ProviderAllowsFileOnlyMessages.
+	AllowFileOnlyMessages bool
 	// AllowAgentReactions permits the provider to place its own native Feishu
 	// reaction on the triggering message via AddAgentReaction — typically its
 	// model choosing to react mid-run. Separate from AllowMessageReactions
@@ -515,6 +520,26 @@ func (c Config) ProviderAllowsAttachedFiles(provider string) bool {
 	return configured && providerCfg.AllowAttachedContext && providerCfg.AllowAttachedFiles
 }
 
+// ProviderAllowsFileOnlyMessages reports whether a file sent alone in a direct
+// message may reach the provider. Without the read grants the event would name
+// a file the provider can never open, so all of them are required.
+func (c Config) ProviderAllowsFileOnlyMessages(provider string) bool {
+	providerCfg, configured := c.AgentProviders[strings.TrimSpace(provider)]
+	return configured && providerCfg.AllowFileOnlyMessages &&
+		providerCfg.AllowUnmatchedMessages && c.ProviderAllowsAttachedFiles(provider)
+}
+
+// AnyProviderAllowsFileOnlyMessages reports whether some provider that may see
+// appAlias could receive such an event; otherwise ingress drops the file at once.
+func (c Config) AnyProviderAllowsFileOnlyMessages(appAlias string) bool {
+	for provider := range c.AgentProviders {
+		if c.ProviderAllowsFileOnlyMessages(provider) && c.ProviderAllowsApp(provider, appAlias) {
+			return true
+		}
+	}
+	return false
+}
+
 // ProviderAllowsImageUpload is an explicit outbound-write grant. Omission
 // always denies, so an existing provider gains nothing by upgrading the daemon.
 func (c Config) ProviderAllowsImageUpload(provider string) bool {
@@ -793,6 +818,7 @@ func LoadFromEnv() (Config, error) {
 			AllowFileSend:            providerCfg.AllowFileSend,
 			AllowAttachedVideo:       providerCfg.AllowAttachedVideo,
 			AllowAttachedFiles:       providerCfg.AllowAttachedFiles,
+			AllowFileOnlyMessages:    providerCfg.AllowFileOnlyMessages,
 			AllowAgentReactions:      providerCfg.AllowAgentReactions,
 			AllowCoTProgress:         providerCfg.AllowCoTProgress,
 			AllowAmbientMessages:     providerCfg.AllowAmbientMessages,
@@ -976,6 +1002,7 @@ type fileAgentProviderConfig struct {
 	AllowFileSend           bool               `json:"allow_file_send"`
 	AllowAttachedVideo      bool               `json:"allow_attached_video"`
 	AllowAttachedFiles      bool               `json:"allow_attached_files"`
+	AllowFileOnlyMessages   bool               `json:"allow_file_only_messages"`
 	AllowAgentReactions     bool               `json:"allow_agent_reactions"`
 	AllowCoTProgress        bool               `json:"allow_cot_progress"`
 	AllowAmbientMessages    bool               `json:"allow_ambient_messages"`
@@ -1748,6 +1775,7 @@ func normalizeAgentProviderConfigs(in map[string]fileAgentProviderConfig) (map[s
 			AllowFileSend:                  providerCfg.AllowFileSend,
 			AllowAttachedVideo:             providerCfg.AllowAttachedVideo,
 			AllowAttachedFiles:             providerCfg.AllowAttachedFiles,
+			AllowFileOnlyMessages:          providerCfg.AllowFileOnlyMessages,
 			AllowAgentReactions:            providerCfg.AllowAgentReactions,
 			AllowCoTProgress:               providerCfg.AllowCoTProgress,
 			AllowAmbientMessages:           providerCfg.AllowAmbientMessages,

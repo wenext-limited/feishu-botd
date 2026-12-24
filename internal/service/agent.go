@@ -90,6 +90,8 @@ type AgentMessage struct {
 	Mentions []AgentMention
 	// BotMentions is populated only for a provider holding allow_bot_messages.
 	BotMentions []AgentBotMention
+	// AttachmentOnly marks a file sent alone; Text and Command are empty.
+	AttachmentOnly bool
 }
 
 // AgentSenderKind says who sent an event. Unspecified means botd could not
@@ -421,6 +423,9 @@ type agentBroker struct {
 	// allowsBotMessages reports a provider's allow_bot_messages grant. Nil
 	// denies every provider.
 	allowsBotMessages func(provider string) bool
+	// allowsFileOnly reports a provider's allow_file_only_messages grant. Nil
+	// means no provider has it.
+	allowsFileOnly func(provider string) bool
 }
 
 type messageObservation struct {
@@ -789,6 +794,9 @@ func (b *agentBroker) dispatchMessageForProvider(in CommandInput, provider strin
 		if in.BotSender && (!sub.includeBotMessages || b.allowsBotMessages == nil || !b.allowsBotMessages(sub.provider)) {
 			continue
 		}
+		if in.AttachmentOnly && (b.allowsFileOnly == nil || !b.allowsFileOnly(sub.provider)) {
+			continue
+		}
 		if _, ok := sub.commands[in.Command]; ok {
 			exact = append(exact, sub)
 			continue
@@ -940,6 +948,7 @@ func agentMessageEvent(in CommandInput, addressing AgentAddressing) AgentEvent {
 			ThreadRef:            feishu.ThreadRefForApp(in.AppAlias, threadID),
 			ThreadRootMessageRef: feishu.ThreadRootMessageRefForApp(in.AppAlias, messageID, threadID, in.Metadata["root_id"]),
 			Addressing:           addressing,
+			AttachmentOnly:       in.AttachmentOnly,
 		},
 	}
 }
