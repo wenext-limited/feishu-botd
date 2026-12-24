@@ -44,6 +44,7 @@ type appBackend struct {
 	reactions       feishu.ReactionMessages
 	contactUsers    feishu.ContactUsers
 	images          feishu.ImageUploader
+	files           feishu.FileSender
 	poster          feishu.MessagePoster
 	agentCards      feishu.AgentCards
 	pinner          feishu.MessagePinner
@@ -242,6 +243,9 @@ func newAppBackend(sender feishu.Sender) appBackend {
 	}
 	if images, ok := sender.(feishu.ImageUploader); ok {
 		backend.images = images
+	}
+	if files, ok := sender.(feishu.FileSender); ok {
+		backend.files = files
 	}
 	if poster, ok := sender.(feishu.MessagePoster); ok {
 		backend.poster = poster

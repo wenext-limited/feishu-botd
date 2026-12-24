@@ -153,6 +153,7 @@ Addresses are never logged. `SendNotification` and `POST /v1/notify` reject
 | `FinishAgentResponse` | Applies final content, records the outcome, and disables CardKit streaming mode. |
 | `ReplaceAgentResponse` | Replaces a terminal card's answer and timeline at the exact final revision without reopening streaming mode. |
 | `UploadAgentImage` | Uploads one image under the app that owns either a live inbound delivery or a conversation the provider already received an event from, and returns the `image_key` a card or follow-up can embed. |
+| `SendAgentFile` | Sends one file beside an answer the provider started (`allow_file_send`). |
 | `SendAgentFollowUp` | Posts one later, standalone message into a conversation the provider has already received an agent event from. |
 | `AddAgentReaction` | Places one provider-chosen native reaction on the message that triggered a response. |
 | `PostAgentMessage` | Posts one message no inbound delivery triggered: a new root in a granted chat, a reply (optionally in a thread) to a `message_ref` the provider received or authored, or one approval direct message to an open_id. |
@@ -536,6 +537,27 @@ follows an ambiguous attempt, botd cannot safely replace it: Start closes as
 The claim and original operation identity remain retained. After an ambiguous
 Start, botd also stops before Feishu's one-hour message-UUID dedupe window can
 expire and returns `send_retry_expired` without another Feishu call.
+
+#### Agent file sends
+
+`SendAgentFile` is client-streaming: one header (`provider`, `response_id`,
+`operation_id`, `file_name`, `byte_size`, `sha256` as the raw 32-byte digest),
+then chunks of at most 64 KiB. It requires `allow_file_send` and returns an
+`AgentFollowUpReceipt`. botd sends nothing unless the bytes match `byte_size`
+and `sha256` exactly. Behaviour and limits are in
+[agent.md](agent.md#outbound-files).
+
+| Error code | Did the file reach the chat? |
+| --- | --- |
+| `invalid_file`, `invalid_frame`, `stream_failed`, `provider_scope_denied`, `unknown_response`, `too_many_files`, `file_send_unsupported`, `operation_conflict` | This call sent nothing |
+| `file_upload_failed` | No; it failed before the send |
+| `feishu_rejected` | No; Feishu refused the message |
+| `feishu_unavailable`, `send_state_unknown`, `send_retry_expired`, `operation_in_flight`, or a lost connection or deadline | Unknown; it may have |
+
+An unclear send may be retried only with the same `operation_id`, name, and
+bytes. Give the call a deadline longer than botd's own bounds: 60 seconds for
+the upload plus `send_timeout_seconds` for the send (90 seconds suits the
+default of 15). Older daemons return `UNIMPLEMENTED`.
 
 #### Agent follow-up sends
 
