@@ -60,6 +60,10 @@ type CommandInput struct {
 	// providers holding allow_bot_messages that opted in with
 	// include_bot_messages, and never gets a sender email or identity.
 	BotSender bool `json:"-"`
+	// AttachmentOnly marks a file a person sent alone in a direct message. It
+	// has no prompt, and reaches only agent subscriptions of providers holding
+	// allow_file_only_messages.
+	AttachmentOnly bool `json:"-"`
 	// BotMentions are the other bots the message mentions; only providers
 	// granted allow_bot_messages receive them.
 	BotMentions []AgentBotMention `json:"-"`
@@ -274,6 +278,12 @@ func (s *Service) DispatchCommand(ctx context.Context, in CommandInput) (int, *n
 		// A bot is heard only in a group, never in a direct chat.
 		return 0, nil
 	}
+	if in.AttachmentOnly {
+		if !isDirect || !in.HumanSender || !s.cfg().AnyProviderAllowsFileOnlyMessages(in.AppAlias) {
+			return 0, nil
+		}
+		in.Command, in.Text, in.Prompt, in.NamedPrompt = "", "", "", ""
+	}
 	isUnconfiguredGroup := s.acceptsUnconfiguredGroup(in)
 	switch {
 	case isDirect:
@@ -296,7 +306,7 @@ func (s *Service) DispatchCommand(ctx context.Context, in CommandInput) (int, *n
 	if in.Prompt == "" {
 		in.Prompt = strings.TrimSpace(strings.Join([]string{in.Command, in.Text}, " "))
 	}
-	if in.Prompt == "" {
+	if in.Prompt == "" && !in.AttachmentOnly {
 		return 0, notify.BadRequest("missing_command", "command or prompt is required")
 	}
 	if in.ConversationID == "" {
@@ -826,6 +836,7 @@ func publicCommandInput(in CommandInput) CommandInput {
 	out.AmbientOnly = false
 	out.HumanSender = false
 	out.BotSender = false
+	out.AttachmentOnly = false
 	out.BotMentions = nil
 	// The legacy command stream predates mention identities and keeps its
 	// exact historical shape.

@@ -90,6 +90,9 @@ type InboundCommand struct {
 	// app's allowed_bot_sender_open_ids, in a group, mentioning this bot or
 	// replying. It is never set together with HumanSender.
 	BotSender bool `json:"-"`
+	// AttachmentOnly is daemon-private ingress state: a person sent a file
+	// alone in a direct message. Command, Text, and Prompt are empty.
+	AttachmentOnly bool `json:"-"`
 	// BotMentions are the other bots the message mentions, in order of
 	// appearance, with the mention key the raw text carries.
 	BotMentions []BotMention
@@ -596,6 +599,9 @@ func (r *CommandReceiver) CommandFromEvent(event *larkim.P2MessageReceiveV1) (In
 	}
 	msg := event.Event.Message
 	messageType := deref(msg.MessageType)
+	if messageType == "file" {
+		return r.directFileFromEvent(event)
+	}
 	if (messageType != "text" && messageType != "post") || msg.Content == nil {
 		return InboundCommand{}, false
 	}
@@ -739,6 +745,30 @@ func (r *CommandReceiver) CommandFromEvent(event *larkim.P2MessageReceiveV1) (In
 		Mentions:          mentions,
 		SenderID:          senderID(event.Event.Sender),
 		Metadata:          commandMetadataForApp(r.cfg.AppAlias, event, msg, chatType),
+	}, true
+}
+
+// directFileFromEvent admits a file a person sends alone in a direct message.
+// The event names no text, and the file itself is read later through the
+// attached context. A file in a group cannot mention the bot, so it is dropped.
+func (r *CommandReceiver) directFileFromEvent(event *larkim.P2MessageReceiveV1) (InboundCommand, bool) {
+	msg := event.Event.Message
+	chatType, chatID := deref(msg.ChatType), deref(msg.ChatId)
+	deliveryID := r.deliveryID(event, msg)
+	if chatType != "p2p" || chatID == "" || deliveryID == "" || !r.isHumanSender(event.Event.Sender) {
+		return InboundCommand{}, false
+	}
+	return InboundCommand{
+		AppAlias:       r.cfg.AppAlias,
+		DeliveryID:     deliveryID,
+		ChatAlias:      "direct",
+		ConversationID: conversationIDForApp(r.cfg.AppAlias, chatID, messageConversationKey(msg)),
+		ChatID:         chatID,
+		HumanSender:    true,
+		AttachmentOnly: true,
+		SenderIdentity: senderIdentity(r.cfg.AppID, event.Event.Sender),
+		SenderID:       senderID(event.Event.Sender),
+		Metadata:       commandMetadataForApp(r.cfg.AppAlias, event, msg, chatType),
 	}, true
 }
 

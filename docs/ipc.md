@@ -413,6 +413,11 @@ frame). A file that fails any bound keeps its placeholder and a typed issue
 (`FILE_LIMIT`, `FILE_TOO_LARGE`, `TOTAL_FILE_LIMIT`, `FILE_UNREADABLE`)
 instead of failing the snapshot.
 
+A provider granted `allow_file_only_messages` also receives a file a person
+sends alone in a direct message, as an `InboundAgentMessage` with
+`attachment_only = true` and empty text fields. See
+[agent.md](agent.md#files-sent-alone-in-a-direct-message).
+
 Native reaction events contain `message_ref`, Feishu's exact
 `reaction_type` (one of the approve/reject emoji listed in
 [agent.md](agent.md), matched case-insensitively: `THUMBSUP`, `OK`, `DONE`,

@@ -132,6 +132,7 @@ func (m *appManager) installHandlers(alias string, receiver liveReceiver, app co
 				UnmentionedReply:  cmd.UnmentionedReply,
 				AmbientOnly:       cmd.AmbientOnly,
 				HumanSender:       cmd.HumanSender,
+				AttachmentOnly:    cmd.AttachmentOnly,
 				BotSender:         cmd.BotSender,
 				BotMentions:       agentBotMentions(cmd.BotMentions),
 				SenderIdentity:    cmd.SenderIdentity,
