@@ -1296,9 +1296,15 @@ type InboundAgentMessage struct {
 	// provider can tell which bot it names and mention it back natively by
 	// user_id. This app's own bot is not listed when the app configures its
 	// bot identity (bot_open_id, bot_user_id, bot_union_id, or bot_names).
-	BotMentions   []*InboundBotMention `protobuf:"bytes,13,rep,name=bot_mentions,json=botMentions,proto3" json:"bot_mentions,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	BotMentions []*InboundBotMention `protobuf:"bytes,13,rep,name=bot_mentions,json=botMentions,proto3" json:"bot_mentions,omitempty"`
+	// The message is a Feishu file sent alone in a direct message, so text,
+	// command, and command_text are empty. Read the file with
+	// GetAgentAttachedContext promptly: that access expires 10 minutes after the
+	// event. Delivered only to a provider granted allow_file_only_messages that
+	// subscribed with include_unmatched_messages.
+	AttachmentOnly bool `protobuf:"varint,14,opt,name=attachment_only,json=attachmentOnly,proto3" json:"attachment_only,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *InboundAgentMessage) Reset() {
@@ -1420,6 +1426,13 @@ func (x *InboundAgentMessage) GetBotMentions() []*InboundBotMention {
 		return x.BotMentions
 	}
 	return nil
+}
+
+func (x *InboundAgentMessage) GetAttachmentOnly() bool {
+	if x != nil {
+		return x.AttachmentOnly
+	}
+	return false
 }
 
 type InboundBotMention struct {
@@ -2702,6 +2715,271 @@ func (x *UploadAgentImageResponse) GetMediaType() string {
 	return ""
 }
 
+// One outbound file. The stream is this header, then chunks whose bytes add up
+// to exactly byte_size and hash to sha256; botd sends nothing otherwise.
+type SendAgentFileHeader struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Provider string                 `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"` // must match the bearer-authenticated principal
+	// The response the file belongs to, from StartAgentResponse. Valid while
+	// botd remembers the response, before or after Finish.
+	ResponseId string `protobuf:"bytes,2,opt,name=response_id,json=responseId,proto3" json:"response_id,omitempty"`
+	// Provider-generated idempotency key. Replaying it with the same name and
+	// bytes returns the first receipt with duplicate=true; reusing it with a
+	// different file is rejected as operation_conflict.
+	OperationId string `protobuf:"bytes,3,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	// Display name: a base name of at most 256 bytes, with no path separators
+	// or control characters.
+	FileName      string `protobuf:"bytes,4,opt,name=file_name,json=fileName,proto3" json:"file_name,omitempty"`
+	ByteSize      uint64 `protobuf:"varint,5,opt,name=byte_size,json=byteSize,proto3" json:"byte_size,omitempty"` // 1 byte to 5 MiB
+	Sha256        []byte `protobuf:"bytes,6,opt,name=sha256,proto3" json:"sha256,omitempty"`                      // raw 32-byte digest of the whole file
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SendAgentFileHeader) Reset() {
+	*x = SendAgentFileHeader{}
+	mi := &file_feishubotd_v1_command_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SendAgentFileHeader) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SendAgentFileHeader) ProtoMessage() {}
+
+func (x *SendAgentFileHeader) ProtoReflect() protoreflect.Message {
+	mi := &file_feishubotd_v1_command_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SendAgentFileHeader.ProtoReflect.Descriptor instead.
+func (*SendAgentFileHeader) Descriptor() ([]byte, []int) {
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *SendAgentFileHeader) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *SendAgentFileHeader) GetResponseId() string {
+	if x != nil {
+		return x.ResponseId
+	}
+	return ""
+}
+
+func (x *SendAgentFileHeader) GetOperationId() string {
+	if x != nil {
+		return x.OperationId
+	}
+	return ""
+}
+
+func (x *SendAgentFileHeader) GetFileName() string {
+	if x != nil {
+		return x.FileName
+	}
+	return ""
+}
+
+func (x *SendAgentFileHeader) GetByteSize() uint64 {
+	if x != nil {
+		return x.ByteSize
+	}
+	return 0
+}
+
+func (x *SendAgentFileHeader) GetSha256() []byte {
+	if x != nil {
+		return x.Sha256
+	}
+	return nil
+}
+
+type SendAgentFileChunk struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"` // at most 64 KiB per frame
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SendAgentFileChunk) Reset() {
+	*x = SendAgentFileChunk{}
+	mi := &file_feishubotd_v1_command_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SendAgentFileChunk) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SendAgentFileChunk) ProtoMessage() {}
+
+func (x *SendAgentFileChunk) ProtoReflect() protoreflect.Message {
+	mi := &file_feishubotd_v1_command_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SendAgentFileChunk.ProtoReflect.Descriptor instead.
+func (*SendAgentFileChunk) Descriptor() ([]byte, []int) {
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *SendAgentFileChunk) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+type SendAgentFileRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The first frame must be the header; every later frame must be a chunk.
+	//
+	// Types that are valid to be assigned to Frame:
+	//
+	//	*SendAgentFileRequest_Header
+	//	*SendAgentFileRequest_Chunk
+	Frame         isSendAgentFileRequest_Frame `protobuf_oneof:"frame"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SendAgentFileRequest) Reset() {
+	*x = SendAgentFileRequest{}
+	mi := &file_feishubotd_v1_command_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SendAgentFileRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SendAgentFileRequest) ProtoMessage() {}
+
+func (x *SendAgentFileRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_feishubotd_v1_command_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SendAgentFileRequest.ProtoReflect.Descriptor instead.
+func (*SendAgentFileRequest) Descriptor() ([]byte, []int) {
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *SendAgentFileRequest) GetFrame() isSendAgentFileRequest_Frame {
+	if x != nil {
+		return x.Frame
+	}
+	return nil
+}
+
+func (x *SendAgentFileRequest) GetHeader() *SendAgentFileHeader {
+	if x != nil {
+		if x, ok := x.Frame.(*SendAgentFileRequest_Header); ok {
+			return x.Header
+		}
+	}
+	return nil
+}
+
+func (x *SendAgentFileRequest) GetChunk() *SendAgentFileChunk {
+	if x != nil {
+		if x, ok := x.Frame.(*SendAgentFileRequest_Chunk); ok {
+			return x.Chunk
+		}
+	}
+	return nil
+}
+
+type isSendAgentFileRequest_Frame interface {
+	isSendAgentFileRequest_Frame()
+}
+
+type SendAgentFileRequest_Header struct {
+	Header *SendAgentFileHeader `protobuf:"bytes,1,opt,name=header,proto3,oneof"`
+}
+
+type SendAgentFileRequest_Chunk struct {
+	Chunk *SendAgentFileChunk `protobuf:"bytes,2,opt,name=chunk,proto3,oneof"`
+}
+
+func (*SendAgentFileRequest_Header) isSendAgentFileRequest_Frame() {}
+
+func (*SendAgentFileRequest_Chunk) isSendAgentFileRequest_Frame() {}
+
+type SendAgentFileResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	File          *AgentFollowUpReceipt  `protobuf:"bytes,1,opt,name=file,proto3" json:"file,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SendAgentFileResponse) Reset() {
+	*x = SendAgentFileResponse{}
+	mi := &file_feishubotd_v1_command_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SendAgentFileResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SendAgentFileResponse) ProtoMessage() {}
+
+func (x *SendAgentFileResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_feishubotd_v1_command_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SendAgentFileResponse.ProtoReflect.Descriptor instead.
+func (*SendAgentFileResponse) Descriptor() ([]byte, []int) {
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *SendAgentFileResponse) GetFile() *AgentFollowUpReceipt {
+	if x != nil {
+		return x.File
+	}
+	return nil
+}
+
 type InboundCardAction struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	ResponseId string                 `protobuf:"bytes,1,opt,name=response_id,json=responseId,proto3" json:"response_id,omitempty"`
@@ -2715,7 +2993,7 @@ type InboundCardAction struct {
 
 func (x *InboundCardAction) Reset() {
 	*x = InboundCardAction{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[27]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2727,7 +3005,7 @@ func (x *InboundCardAction) String() string {
 func (*InboundCardAction) ProtoMessage() {}
 
 func (x *InboundCardAction) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[27]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2740,7 +3018,7 @@ func (x *InboundCardAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboundCardAction.ProtoReflect.Descriptor instead.
 func (*InboundCardAction) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{27}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *InboundCardAction) GetResponseId() string {
@@ -2777,7 +3055,7 @@ type InboundMessageReaction struct {
 
 func (x *InboundMessageReaction) Reset() {
 	*x = InboundMessageReaction{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[28]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2789,7 +3067,7 @@ func (x *InboundMessageReaction) String() string {
 func (*InboundMessageReaction) ProtoMessage() {}
 
 func (x *InboundMessageReaction) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[28]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2802,7 +3080,7 @@ func (x *InboundMessageReaction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboundMessageReaction.ProtoReflect.Descriptor instead.
 func (*InboundMessageReaction) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{28}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *InboundMessageReaction) GetMessageRef() string {
@@ -2848,7 +3126,7 @@ type AgentResponseContent struct {
 
 func (x *AgentResponseContent) Reset() {
 	*x = AgentResponseContent{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[29]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2860,7 +3138,7 @@ func (x *AgentResponseContent) String() string {
 func (*AgentResponseContent) ProtoMessage() {}
 
 func (x *AgentResponseContent) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[29]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2873,7 +3151,7 @@ func (x *AgentResponseContent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentResponseContent.ProtoReflect.Descriptor instead.
 func (*AgentResponseContent) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{29}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *AgentResponseContent) GetTitle() string {
@@ -2924,7 +3202,7 @@ type AgentResponseAction struct {
 
 func (x *AgentResponseAction) Reset() {
 	*x = AgentResponseAction{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[30]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2936,7 +3214,7 @@ func (x *AgentResponseAction) String() string {
 func (*AgentResponseAction) ProtoMessage() {}
 
 func (x *AgentResponseAction) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[30]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2949,7 +3227,7 @@ func (x *AgentResponseAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentResponseAction.ProtoReflect.Descriptor instead.
 func (*AgentResponseAction) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{30}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *AgentResponseAction) GetActionId() string {
@@ -3002,7 +3280,7 @@ type AgentTimelineStep struct {
 
 func (x *AgentTimelineStep) Reset() {
 	*x = AgentTimelineStep{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[31]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3014,7 +3292,7 @@ func (x *AgentTimelineStep) String() string {
 func (*AgentTimelineStep) ProtoMessage() {}
 
 func (x *AgentTimelineStep) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[31]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3027,7 +3305,7 @@ func (x *AgentTimelineStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentTimelineStep.ProtoReflect.Descriptor instead.
 func (*AgentTimelineStep) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{31}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *AgentTimelineStep) GetStepId() string {
@@ -3083,7 +3361,7 @@ type StartAgentResponseRequest struct {
 
 func (x *StartAgentResponseRequest) Reset() {
 	*x = StartAgentResponseRequest{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[32]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3095,7 +3373,7 @@ func (x *StartAgentResponseRequest) String() string {
 func (*StartAgentResponseRequest) ProtoMessage() {}
 
 func (x *StartAgentResponseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[32]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3108,7 +3386,7 @@ func (x *StartAgentResponseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartAgentResponseRequest.ProtoReflect.Descriptor instead.
 func (*StartAgentResponseRequest) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{32}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *StartAgentResponseRequest) GetProvider() string {
@@ -3180,7 +3458,7 @@ type UpdateAgentResponseRequest struct {
 
 func (x *UpdateAgentResponseRequest) Reset() {
 	*x = UpdateAgentResponseRequest{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[33]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3192,7 +3470,7 @@ func (x *UpdateAgentResponseRequest) String() string {
 func (*UpdateAgentResponseRequest) ProtoMessage() {}
 
 func (x *UpdateAgentResponseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[33]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3205,7 +3483,7 @@ func (x *UpdateAgentResponseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateAgentResponseRequest.ProtoReflect.Descriptor instead.
 func (*UpdateAgentResponseRequest) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{33}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *UpdateAgentResponseRequest) GetProvider() string {
@@ -3288,7 +3566,7 @@ type FinishAgentResponseRequest struct {
 
 func (x *FinishAgentResponseRequest) Reset() {
 	*x = FinishAgentResponseRequest{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[34]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3300,7 +3578,7 @@ func (x *FinishAgentResponseRequest) String() string {
 func (*FinishAgentResponseRequest) ProtoMessage() {}
 
 func (x *FinishAgentResponseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[34]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3313,7 +3591,7 @@ func (x *FinishAgentResponseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishAgentResponseRequest.ProtoReflect.Descriptor instead.
 func (*FinishAgentResponseRequest) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{34}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *FinishAgentResponseRequest) GetProvider() string {
@@ -3401,7 +3679,7 @@ type AgentResponseReceipt struct {
 
 func (x *AgentResponseReceipt) Reset() {
 	*x = AgentResponseReceipt{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[35]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3413,7 +3691,7 @@ func (x *AgentResponseReceipt) String() string {
 func (*AgentResponseReceipt) ProtoMessage() {}
 
 func (x *AgentResponseReceipt) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[35]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3426,7 +3704,7 @@ func (x *AgentResponseReceipt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentResponseReceipt.ProtoReflect.Descriptor instead.
 func (*AgentResponseReceipt) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{35}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *AgentResponseReceipt) GetResponseId() string {
@@ -3494,7 +3772,7 @@ type StartAgentResponseResponse struct {
 
 func (x *StartAgentResponseResponse) Reset() {
 	*x = StartAgentResponseResponse{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[36]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3506,7 +3784,7 @@ func (x *StartAgentResponseResponse) String() string {
 func (*StartAgentResponseResponse) ProtoMessage() {}
 
 func (x *StartAgentResponseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[36]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3519,7 +3797,7 @@ func (x *StartAgentResponseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartAgentResponseResponse.ProtoReflect.Descriptor instead.
 func (*StartAgentResponseResponse) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{36}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *StartAgentResponseResponse) GetResponse() *AgentResponseReceipt {
@@ -3552,7 +3830,7 @@ type UpdateAgentResponseResponse struct {
 
 func (x *UpdateAgentResponseResponse) Reset() {
 	*x = UpdateAgentResponseResponse{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[37]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3564,7 +3842,7 @@ func (x *UpdateAgentResponseResponse) String() string {
 func (*UpdateAgentResponseResponse) ProtoMessage() {}
 
 func (x *UpdateAgentResponseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[37]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3577,7 +3855,7 @@ func (x *UpdateAgentResponseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateAgentResponseResponse.ProtoReflect.Descriptor instead.
 func (*UpdateAgentResponseResponse) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{37}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *UpdateAgentResponseResponse) GetResponse() *AgentResponseReceipt {
@@ -3596,7 +3874,7 @@ type FinishAgentResponseResponse struct {
 
 func (x *FinishAgentResponseResponse) Reset() {
 	*x = FinishAgentResponseResponse{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[38]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3608,7 +3886,7 @@ func (x *FinishAgentResponseResponse) String() string {
 func (*FinishAgentResponseResponse) ProtoMessage() {}
 
 func (x *FinishAgentResponseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[38]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3621,7 +3899,7 @@ func (x *FinishAgentResponseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishAgentResponseResponse.ProtoReflect.Descriptor instead.
 func (*FinishAgentResponseResponse) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{38}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *FinishAgentResponseResponse) GetResponse() *AgentResponseReceipt {
@@ -3648,7 +3926,7 @@ type ReplaceAgentResponseRequest struct {
 
 func (x *ReplaceAgentResponseRequest) Reset() {
 	*x = ReplaceAgentResponseRequest{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[39]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3660,7 +3938,7 @@ func (x *ReplaceAgentResponseRequest) String() string {
 func (*ReplaceAgentResponseRequest) ProtoMessage() {}
 
 func (x *ReplaceAgentResponseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[39]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3673,7 +3951,7 @@ func (x *ReplaceAgentResponseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReplaceAgentResponseRequest.ProtoReflect.Descriptor instead.
 func (*ReplaceAgentResponseRequest) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{39}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *ReplaceAgentResponseRequest) GetProvider() string {
@@ -3741,7 +4019,7 @@ type ReplaceAgentResponseResponse struct {
 
 func (x *ReplaceAgentResponseResponse) Reset() {
 	*x = ReplaceAgentResponseResponse{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[40]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3753,7 +4031,7 @@ func (x *ReplaceAgentResponseResponse) String() string {
 func (*ReplaceAgentResponseResponse) ProtoMessage() {}
 
 func (x *ReplaceAgentResponseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[40]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3766,7 +4044,7 @@ func (x *ReplaceAgentResponseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReplaceAgentResponseResponse.ProtoReflect.Descriptor instead.
 func (*ReplaceAgentResponseResponse) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{40}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ReplaceAgentResponseResponse) GetResponse() *AgentResponseReceipt {
@@ -3803,7 +4081,7 @@ type SendAgentFollowUpRequest struct {
 
 func (x *SendAgentFollowUpRequest) Reset() {
 	*x = SendAgentFollowUpRequest{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[41]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3815,7 +4093,7 @@ func (x *SendAgentFollowUpRequest) String() string {
 func (*SendAgentFollowUpRequest) ProtoMessage() {}
 
 func (x *SendAgentFollowUpRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[41]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3828,7 +4106,7 @@ func (x *SendAgentFollowUpRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendAgentFollowUpRequest.ProtoReflect.Descriptor instead.
 func (*SendAgentFollowUpRequest) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{41}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *SendAgentFollowUpRequest) GetProvider() string {
@@ -3900,7 +4178,7 @@ type AgentFollowUpReceipt struct {
 
 func (x *AgentFollowUpReceipt) Reset() {
 	*x = AgentFollowUpReceipt{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[42]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3912,7 +4190,7 @@ func (x *AgentFollowUpReceipt) String() string {
 func (*AgentFollowUpReceipt) ProtoMessage() {}
 
 func (x *AgentFollowUpReceipt) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[42]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3925,7 +4203,7 @@ func (x *AgentFollowUpReceipt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentFollowUpReceipt.ProtoReflect.Descriptor instead.
 func (*AgentFollowUpReceipt) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{42}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *AgentFollowUpReceipt) GetFollowUpId() string {
@@ -3958,7 +4236,7 @@ type SendAgentFollowUpResponse struct {
 
 func (x *SendAgentFollowUpResponse) Reset() {
 	*x = SendAgentFollowUpResponse{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[43]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3970,7 +4248,7 @@ func (x *SendAgentFollowUpResponse) String() string {
 func (*SendAgentFollowUpResponse) ProtoMessage() {}
 
 func (x *SendAgentFollowUpResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[43]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3983,7 +4261,7 @@ func (x *SendAgentFollowUpResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendAgentFollowUpResponse.ProtoReflect.Descriptor instead.
 func (*SendAgentFollowUpResponse) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{43}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *SendAgentFollowUpResponse) GetFollowUp() *AgentFollowUpReceipt {
@@ -4019,7 +4297,7 @@ type PostAgentMessageRequest struct {
 
 func (x *PostAgentMessageRequest) Reset() {
 	*x = PostAgentMessageRequest{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[44]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4031,7 +4309,7 @@ func (x *PostAgentMessageRequest) String() string {
 func (*PostAgentMessageRequest) ProtoMessage() {}
 
 func (x *PostAgentMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[44]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4044,7 +4322,7 @@ func (x *PostAgentMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PostAgentMessageRequest.ProtoReflect.Descriptor instead.
 func (*PostAgentMessageRequest) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{44}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *PostAgentMessageRequest) GetProvider() string {
@@ -4178,7 +4456,7 @@ type PostAgentMessageResponse struct {
 
 func (x *PostAgentMessageResponse) Reset() {
 	*x = PostAgentMessageResponse{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[45]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4190,7 +4468,7 @@ func (x *PostAgentMessageResponse) String() string {
 func (*PostAgentMessageResponse) ProtoMessage() {}
 
 func (x *PostAgentMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[45]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4203,7 +4481,7 @@ func (x *PostAgentMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PostAgentMessageResponse.ProtoReflect.Descriptor instead.
 func (*PostAgentMessageResponse) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{45}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *PostAgentMessageResponse) GetMessageRef() string {
@@ -4238,7 +4516,7 @@ type AgentCardStep struct {
 
 func (x *AgentCardStep) Reset() {
 	*x = AgentCardStep{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[46]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4250,7 +4528,7 @@ func (x *AgentCardStep) String() string {
 func (*AgentCardStep) ProtoMessage() {}
 
 func (x *AgentCardStep) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[46]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4263,7 +4541,7 @@ func (x *AgentCardStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentCardStep.ProtoReflect.Descriptor instead.
 func (*AgentCardStep) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{46}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *AgentCardStep) GetLabel() string {
@@ -4291,7 +4569,7 @@ type AgentCardLink struct {
 
 func (x *AgentCardLink) Reset() {
 	*x = AgentCardLink{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[47]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4303,7 +4581,7 @@ func (x *AgentCardLink) String() string {
 func (*AgentCardLink) ProtoMessage() {}
 
 func (x *AgentCardLink) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[47]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4316,7 +4594,7 @@ func (x *AgentCardLink) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentCardLink.ProtoReflect.Descriptor instead.
 func (*AgentCardLink) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{47}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *AgentCardLink) GetLabel() string {
@@ -4353,7 +4631,7 @@ type AgentCardContent struct {
 
 func (x *AgentCardContent) Reset() {
 	*x = AgentCardContent{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[48]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4365,7 +4643,7 @@ func (x *AgentCardContent) String() string {
 func (*AgentCardContent) ProtoMessage() {}
 
 func (x *AgentCardContent) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[48]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4378,7 +4656,7 @@ func (x *AgentCardContent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentCardContent.ProtoReflect.Descriptor instead.
 func (*AgentCardContent) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{48}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *AgentCardContent) GetTitle() string {
@@ -4445,7 +4723,7 @@ type PostAgentCardRequest struct {
 
 func (x *PostAgentCardRequest) Reset() {
 	*x = PostAgentCardRequest{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[49]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4457,7 +4735,7 @@ func (x *PostAgentCardRequest) String() string {
 func (*PostAgentCardRequest) ProtoMessage() {}
 
 func (x *PostAgentCardRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[49]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4470,7 +4748,7 @@ func (x *PostAgentCardRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PostAgentCardRequest.ProtoReflect.Descriptor instead.
 func (*PostAgentCardRequest) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{49}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *PostAgentCardRequest) GetProvider() string {
@@ -4562,7 +4840,7 @@ type PostAgentCardResponse struct {
 
 func (x *PostAgentCardResponse) Reset() {
 	*x = PostAgentCardResponse{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[50]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4574,7 +4852,7 @@ func (x *PostAgentCardResponse) String() string {
 func (*PostAgentCardResponse) ProtoMessage() {}
 
 func (x *PostAgentCardResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[50]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4587,7 +4865,7 @@ func (x *PostAgentCardResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PostAgentCardResponse.ProtoReflect.Descriptor instead.
 func (*PostAgentCardResponse) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{50}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *PostAgentCardResponse) GetMessageRef() string {
@@ -4627,7 +4905,7 @@ type UpdateAgentCardRequest struct {
 
 func (x *UpdateAgentCardRequest) Reset() {
 	*x = UpdateAgentCardRequest{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[51]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4639,7 +4917,7 @@ func (x *UpdateAgentCardRequest) String() string {
 func (*UpdateAgentCardRequest) ProtoMessage() {}
 
 func (x *UpdateAgentCardRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[51]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4652,7 +4930,7 @@ func (x *UpdateAgentCardRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateAgentCardRequest.ProtoReflect.Descriptor instead.
 func (*UpdateAgentCardRequest) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{51}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *UpdateAgentCardRequest) GetProvider() string {
@@ -4696,7 +4974,7 @@ type UpdateAgentCardResponse struct {
 
 func (x *UpdateAgentCardResponse) Reset() {
 	*x = UpdateAgentCardResponse{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[52]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4708,7 +4986,7 @@ func (x *UpdateAgentCardResponse) String() string {
 func (*UpdateAgentCardResponse) ProtoMessage() {}
 
 func (x *UpdateAgentCardResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[52]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4721,7 +4999,7 @@ func (x *UpdateAgentCardResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateAgentCardResponse.ProtoReflect.Descriptor instead.
 func (*UpdateAgentCardResponse) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{52}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *UpdateAgentCardResponse) GetDuplicate() bool {
@@ -4751,7 +5029,7 @@ type PinAgentMessageRequest struct {
 
 func (x *PinAgentMessageRequest) Reset() {
 	*x = PinAgentMessageRequest{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[53]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4763,7 +5041,7 @@ func (x *PinAgentMessageRequest) String() string {
 func (*PinAgentMessageRequest) ProtoMessage() {}
 
 func (x *PinAgentMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[53]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4776,7 +5054,7 @@ func (x *PinAgentMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PinAgentMessageRequest.ProtoReflect.Descriptor instead.
 func (*PinAgentMessageRequest) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{53}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *PinAgentMessageRequest) GetProvider() string {
@@ -4801,7 +5079,7 @@ type PinAgentMessageResponse struct {
 
 func (x *PinAgentMessageResponse) Reset() {
 	*x = PinAgentMessageResponse{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[54]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4813,7 +5091,7 @@ func (x *PinAgentMessageResponse) String() string {
 func (*PinAgentMessageResponse) ProtoMessage() {}
 
 func (x *PinAgentMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[54]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4826,7 +5104,7 @@ func (x *PinAgentMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PinAgentMessageResponse.ProtoReflect.Descriptor instead.
 func (*PinAgentMessageResponse) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{54}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{58}
 }
 
 type CreateAgentChatRequest struct {
@@ -4850,7 +5128,7 @@ type CreateAgentChatRequest struct {
 
 func (x *CreateAgentChatRequest) Reset() {
 	*x = CreateAgentChatRequest{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[55]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4862,7 +5140,7 @@ func (x *CreateAgentChatRequest) String() string {
 func (*CreateAgentChatRequest) ProtoMessage() {}
 
 func (x *CreateAgentChatRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[55]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4875,7 +5153,7 @@ func (x *CreateAgentChatRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAgentChatRequest.ProtoReflect.Descriptor instead.
 func (*CreateAgentChatRequest) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{55}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *CreateAgentChatRequest) GetProvider() string {
@@ -4936,7 +5214,7 @@ type CreateAgentChatResponse struct {
 
 func (x *CreateAgentChatResponse) Reset() {
 	*x = CreateAgentChatResponse{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[56]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4948,7 +5226,7 @@ func (x *CreateAgentChatResponse) String() string {
 func (*CreateAgentChatResponse) ProtoMessage() {}
 
 func (x *CreateAgentChatResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[56]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4961,7 +5239,7 @@ func (x *CreateAgentChatResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAgentChatResponse.ProtoReflect.Descriptor instead.
 func (*CreateAgentChatResponse) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{56}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *CreateAgentChatResponse) GetChatAlias() string {
@@ -5012,7 +5290,7 @@ type InviteAgentChatMembersRequest struct {
 
 func (x *InviteAgentChatMembersRequest) Reset() {
 	*x = InviteAgentChatMembersRequest{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[57]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5024,7 +5302,7 @@ func (x *InviteAgentChatMembersRequest) String() string {
 func (*InviteAgentChatMembersRequest) ProtoMessage() {}
 
 func (x *InviteAgentChatMembersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[57]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5037,7 +5315,7 @@ func (x *InviteAgentChatMembersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InviteAgentChatMembersRequest.ProtoReflect.Descriptor instead.
 func (*InviteAgentChatMembersRequest) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{57}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *InviteAgentChatMembersRequest) GetProvider() string {
@@ -5070,7 +5348,7 @@ type InviteAgentChatMembersResponse struct {
 
 func (x *InviteAgentChatMembersResponse) Reset() {
 	*x = InviteAgentChatMembersResponse{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[58]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5082,7 +5360,7 @@ func (x *InviteAgentChatMembersResponse) String() string {
 func (*InviteAgentChatMembersResponse) ProtoMessage() {}
 
 func (x *InviteAgentChatMembersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[58]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5095,7 +5373,7 @@ func (x *InviteAgentChatMembersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InviteAgentChatMembersResponse.ProtoReflect.Descriptor instead.
 func (*InviteAgentChatMembersResponse) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{58}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *InviteAgentChatMembersResponse) GetInvalidOpenIds() []string {
@@ -5117,7 +5395,7 @@ type RenameAgentChatRequest struct {
 
 func (x *RenameAgentChatRequest) Reset() {
 	*x = RenameAgentChatRequest{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[59]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5129,7 +5407,7 @@ func (x *RenameAgentChatRequest) String() string {
 func (*RenameAgentChatRequest) ProtoMessage() {}
 
 func (x *RenameAgentChatRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[59]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5142,7 +5420,7 @@ func (x *RenameAgentChatRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameAgentChatRequest.ProtoReflect.Descriptor instead.
 func (*RenameAgentChatRequest) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{59}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *RenameAgentChatRequest) GetProvider() string {
@@ -5174,7 +5452,7 @@ type RenameAgentChatResponse struct {
 
 func (x *RenameAgentChatResponse) Reset() {
 	*x = RenameAgentChatResponse{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[60]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5186,7 +5464,7 @@ func (x *RenameAgentChatResponse) String() string {
 func (*RenameAgentChatResponse) ProtoMessage() {}
 
 func (x *RenameAgentChatResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[60]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5199,7 +5477,7 @@ func (x *RenameAgentChatResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameAgentChatResponse.ProtoReflect.Descriptor instead.
 func (*RenameAgentChatResponse) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{60}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{64}
 }
 
 type SetAgentChatAnnouncementSectionRequest struct {
@@ -5223,7 +5501,7 @@ type SetAgentChatAnnouncementSectionRequest struct {
 
 func (x *SetAgentChatAnnouncementSectionRequest) Reset() {
 	*x = SetAgentChatAnnouncementSectionRequest{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[61]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5235,7 +5513,7 @@ func (x *SetAgentChatAnnouncementSectionRequest) String() string {
 func (*SetAgentChatAnnouncementSectionRequest) ProtoMessage() {}
 
 func (x *SetAgentChatAnnouncementSectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[61]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5248,7 +5526,7 @@ func (x *SetAgentChatAnnouncementSectionRequest) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use SetAgentChatAnnouncementSectionRequest.ProtoReflect.Descriptor instead.
 func (*SetAgentChatAnnouncementSectionRequest) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{61}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *SetAgentChatAnnouncementSectionRequest) GetProvider() string {
@@ -5294,7 +5572,7 @@ type SetAgentChatAnnouncementSectionResponse struct {
 
 func (x *SetAgentChatAnnouncementSectionResponse) Reset() {
 	*x = SetAgentChatAnnouncementSectionResponse{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[62]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5306,7 +5584,7 @@ func (x *SetAgentChatAnnouncementSectionResponse) String() string {
 func (*SetAgentChatAnnouncementSectionResponse) ProtoMessage() {}
 
 func (x *SetAgentChatAnnouncementSectionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[62]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5319,7 +5597,7 @@ func (x *SetAgentChatAnnouncementSectionResponse) ProtoReflect() protoreflect.Me
 
 // Deprecated: Use SetAgentChatAnnouncementSectionResponse.ProtoReflect.Descriptor instead.
 func (*SetAgentChatAnnouncementSectionResponse) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{62}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{66}
 }
 
 type AdoptAgentChatRequest struct {
@@ -5335,7 +5613,7 @@ type AdoptAgentChatRequest struct {
 
 func (x *AdoptAgentChatRequest) Reset() {
 	*x = AdoptAgentChatRequest{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[63]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5347,7 +5625,7 @@ func (x *AdoptAgentChatRequest) String() string {
 func (*AdoptAgentChatRequest) ProtoMessage() {}
 
 func (x *AdoptAgentChatRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[63]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5360,7 +5638,7 @@ func (x *AdoptAgentChatRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdoptAgentChatRequest.ProtoReflect.Descriptor instead.
 func (*AdoptAgentChatRequest) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{63}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *AdoptAgentChatRequest) GetProvider() string {
@@ -5389,7 +5667,7 @@ type AdoptAgentChatResponse struct {
 
 func (x *AdoptAgentChatResponse) Reset() {
 	*x = AdoptAgentChatResponse{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[64]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5401,7 +5679,7 @@ func (x *AdoptAgentChatResponse) String() string {
 func (*AdoptAgentChatResponse) ProtoMessage() {}
 
 func (x *AdoptAgentChatResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[64]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5414,7 +5692,7 @@ func (x *AdoptAgentChatResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdoptAgentChatResponse.ProtoReflect.Descriptor instead.
 func (*AdoptAgentChatResponse) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{64}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *AdoptAgentChatResponse) GetChatAlias() string {
@@ -5442,7 +5720,7 @@ type ReleaseAgentChatRequest struct {
 
 func (x *ReleaseAgentChatRequest) Reset() {
 	*x = ReleaseAgentChatRequest{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[65]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5454,7 +5732,7 @@ func (x *ReleaseAgentChatRequest) String() string {
 func (*ReleaseAgentChatRequest) ProtoMessage() {}
 
 func (x *ReleaseAgentChatRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[65]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5467,7 +5745,7 @@ func (x *ReleaseAgentChatRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseAgentChatRequest.ProtoReflect.Descriptor instead.
 func (*ReleaseAgentChatRequest) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{65}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *ReleaseAgentChatRequest) GetProvider() string {
@@ -5494,7 +5772,7 @@ type ReleaseAgentChatResponse struct {
 
 func (x *ReleaseAgentChatResponse) Reset() {
 	*x = ReleaseAgentChatResponse{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[66]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5506,7 +5784,7 @@ func (x *ReleaseAgentChatResponse) String() string {
 func (*ReleaseAgentChatResponse) ProtoMessage() {}
 
 func (x *ReleaseAgentChatResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[66]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5519,7 +5797,7 @@ func (x *ReleaseAgentChatResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseAgentChatResponse.ProtoReflect.Descriptor instead.
 func (*ReleaseAgentChatResponse) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{66}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *ReleaseAgentChatResponse) GetReleased() bool {
@@ -5545,7 +5823,7 @@ type AddAgentReactionRequest struct {
 
 func (x *AddAgentReactionRequest) Reset() {
 	*x = AddAgentReactionRequest{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[67]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5557,7 +5835,7 @@ func (x *AddAgentReactionRequest) String() string {
 func (*AddAgentReactionRequest) ProtoMessage() {}
 
 func (x *AddAgentReactionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[67]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5570,7 +5848,7 @@ func (x *AddAgentReactionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddAgentReactionRequest.ProtoReflect.Descriptor instead.
 func (*AddAgentReactionRequest) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{67}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *AddAgentReactionRequest) GetProvider() string {
@@ -5610,7 +5888,7 @@ type AddAgentReactionResponse struct {
 
 func (x *AddAgentReactionResponse) Reset() {
 	*x = AddAgentReactionResponse{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[68]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5622,7 +5900,7 @@ func (x *AddAgentReactionResponse) String() string {
 func (*AddAgentReactionResponse) ProtoMessage() {}
 
 func (x *AddAgentReactionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[68]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5635,7 +5913,7 @@ func (x *AddAgentReactionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddAgentReactionResponse.ProtoReflect.Descriptor instead.
 func (*AddAgentReactionResponse) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{68}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *AddAgentReactionResponse) GetDuplicate() bool {
@@ -5655,7 +5933,7 @@ type RegisterProviderRequest struct {
 
 func (x *RegisterProviderRequest) Reset() {
 	*x = RegisterProviderRequest{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[69]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5667,7 +5945,7 @@ func (x *RegisterProviderRequest) String() string {
 func (*RegisterProviderRequest) ProtoMessage() {}
 
 func (x *RegisterProviderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[69]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5680,7 +5958,7 @@ func (x *RegisterProviderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterProviderRequest.ProtoReflect.Descriptor instead.
 func (*RegisterProviderRequest) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{69}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *RegisterProviderRequest) GetProvider() string {
@@ -5706,7 +5984,7 @@ type RegisterProviderResponse struct {
 
 func (x *RegisterProviderResponse) Reset() {
 	*x = RegisterProviderResponse{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[70]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5718,7 +5996,7 @@ func (x *RegisterProviderResponse) String() string {
 func (*RegisterProviderResponse) ProtoMessage() {}
 
 func (x *RegisterProviderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[70]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5731,7 +6009,7 @@ func (x *RegisterProviderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterProviderResponse.ProtoReflect.Descriptor instead.
 func (*RegisterProviderResponse) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{70}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *RegisterProviderResponse) GetRegistered() bool {
@@ -5757,7 +6035,7 @@ type RetainAgentConversationRequest struct {
 
 func (x *RetainAgentConversationRequest) Reset() {
 	*x = RetainAgentConversationRequest{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[71]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5769,7 +6047,7 @@ func (x *RetainAgentConversationRequest) String() string {
 func (*RetainAgentConversationRequest) ProtoMessage() {}
 
 func (x *RetainAgentConversationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[71]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5782,7 +6060,7 @@ func (x *RetainAgentConversationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetainAgentConversationRequest.ProtoReflect.Descriptor instead.
 func (*RetainAgentConversationRequest) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{71}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *RetainAgentConversationRequest) GetProvider() string {
@@ -5829,7 +6107,7 @@ type RetainAgentConversationResponse struct {
 
 func (x *RetainAgentConversationResponse) Reset() {
 	*x = RetainAgentConversationResponse{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[72]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5841,7 +6119,7 @@ func (x *RetainAgentConversationResponse) String() string {
 func (*RetainAgentConversationResponse) ProtoMessage() {}
 
 func (x *RetainAgentConversationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[72]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5854,7 +6132,7 @@ func (x *RetainAgentConversationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetainAgentConversationResponse.ProtoReflect.Descriptor instead.
 func (*RetainAgentConversationResponse) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{72}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *RetainAgentConversationResponse) GetExpiresAtUnixSeconds() int64 {
@@ -5875,7 +6153,7 @@ type ReleaseAgentConversationRequest struct {
 
 func (x *ReleaseAgentConversationRequest) Reset() {
 	*x = ReleaseAgentConversationRequest{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[73]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5887,7 +6165,7 @@ func (x *ReleaseAgentConversationRequest) String() string {
 func (*ReleaseAgentConversationRequest) ProtoMessage() {}
 
 func (x *ReleaseAgentConversationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[73]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5900,7 +6178,7 @@ func (x *ReleaseAgentConversationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseAgentConversationRequest.ProtoReflect.Descriptor instead.
 func (*ReleaseAgentConversationRequest) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{73}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *ReleaseAgentConversationRequest) GetProvider() string {
@@ -5932,7 +6210,7 @@ type ReleaseAgentConversationResponse struct {
 
 func (x *ReleaseAgentConversationResponse) Reset() {
 	*x = ReleaseAgentConversationResponse{}
-	mi := &file_feishubotd_v1_command_proto_msgTypes[74]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5944,7 +6222,7 @@ func (x *ReleaseAgentConversationResponse) String() string {
 func (*ReleaseAgentConversationResponse) ProtoMessage() {}
 
 func (x *ReleaseAgentConversationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_feishubotd_v1_command_proto_msgTypes[74]
+	mi := &file_feishubotd_v1_command_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5957,7 +6235,7 @@ func (x *ReleaseAgentConversationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseAgentConversationResponse.ProtoReflect.Descriptor instead.
 func (*ReleaseAgentConversationResponse) Descriptor() ([]byte, []int) {
-	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{74}
+	return file_feishubotd_v1_command_proto_rawDescGZIP(), []int{78}
 }
 
 var File_feishubotd_v1_command_proto protoreflect.FileDescriptor
@@ -6021,7 +6299,7 @@ const file_feishubotd_v1_command_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\t\n" +
 	"\apayloadJ\x04\b\a\x10\n" +
-	"J\x04\b\r\x10 \"\xf6\x04\n" +
+	"J\x04\b\r\x10 \"\x9f\x05\n" +
 	"\x13InboundAgentMessage\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x18\n" +
 	"\acommand\x18\x02 \x01(\tR\acommand\x12!\n" +
@@ -6040,7 +6318,8 @@ const file_feishubotd_v1_command_proto_rawDesc = "" +
 	" \x03(\v2\x1d.feishubotd.v1.InboundMentionR\bmentions\x12!\n" +
 	"\fsender_email\x18\x06 \x01(\tR\vsenderEmail\x12R\n" +
 	"\x0fsender_identity\x18\f \x01(\v2).feishubotd.v1.InboundAgentSenderIdentityR\x0esenderIdentity\x12C\n" +
-	"\fbot_mentions\x18\r \x03(\v2 .feishubotd.v1.InboundBotMentionR\vbotMentions\"R\n" +
+	"\fbot_mentions\x18\r \x03(\v2 .feishubotd.v1.InboundBotMentionR\vbotMentions\x12'\n" +
+	"\x0fattachment_only\x18\x0e \x01(\bR\x0eattachmentOnly\"R\n" +
 	"\x11InboundBotMention\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x17\n" +
 	"\auser_id\x18\x02 \x01(\tR\x06userId\x12\x12\n" +
@@ -6143,7 +6422,23 @@ const file_feishubotd_v1_command_proto_rawDesc = "" +
 	"\timage_key\x18\x01 \x01(\tR\bimageKey\x12\x1c\n" +
 	"\tduplicate\x18\x02 \x01(\bR\tduplicate\x12\x1d\n" +
 	"\n" +
-	"media_type\x18\x03 \x01(\tR\tmediaType\"t\n" +
+	"media_type\x18\x03 \x01(\tR\tmediaType\"\xc7\x01\n" +
+	"\x13SendAgentFileHeader\x12\x1a\n" +
+	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x1f\n" +
+	"\vresponse_id\x18\x02 \x01(\tR\n" +
+	"responseId\x12!\n" +
+	"\foperation_id\x18\x03 \x01(\tR\voperationId\x12\x1b\n" +
+	"\tfile_name\x18\x04 \x01(\tR\bfileName\x12\x1b\n" +
+	"\tbyte_size\x18\x05 \x01(\x04R\bbyteSize\x12\x16\n" +
+	"\x06sha256\x18\x06 \x01(\fR\x06sha256\"(\n" +
+	"\x12SendAgentFileChunk\x12\x12\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\"\x98\x01\n" +
+	"\x14SendAgentFileRequest\x12<\n" +
+	"\x06header\x18\x01 \x01(\v2\".feishubotd.v1.SendAgentFileHeaderH\x00R\x06header\x129\n" +
+	"\x05chunk\x18\x02 \x01(\v2!.feishubotd.v1.SendAgentFileChunkH\x00R\x05chunkB\a\n" +
+	"\x05frame\"P\n" +
+	"\x15SendAgentFileResponse\x127\n" +
+	"\x04file\x18\x01 \x01(\v2#.feishubotd.v1.AgentFollowUpReceiptR\x04file\"t\n" +
 	"\x11InboundCardAction\x12\x1f\n" +
 	"\vresponse_id\x18\x01 \x01(\tR\n" +
 	"responseId\x12\x1b\n" +
@@ -6476,7 +6771,7 @@ const file_feishubotd_v1_command_proto_rawDesc = "" +
 	"\x1bAGENT_CARD_STATE_PROCESSING\x10\x01\x12\x1b\n" +
 	"\x17AGENT_CARD_STATE_ACTIVE\x10\x02\x12\x1e\n" +
 	"\x1aAGENT_CARD_STATE_SUSPENDED\x10\x03\x12\x1d\n" +
-	"\x19AGENT_CARD_STATE_ARCHIVED\x10\x042\x95\x13\n" +
+	"\x19AGENT_CARD_STATE_ARCHIVED\x10\x042\xf3\x13\n" +
 	"\x0eCommandService\x12P\n" +
 	"\tSubscribe\x12\x1f.feishubotd.v1.SubscribeRequest\x1a .feishubotd.v1.SubscribeResponse0\x01\x12H\n" +
 	"\aRespond\x12\x1d.feishubotd.v1.RespondRequest\x1a\x1e.feishubotd.v1.RespondResponse\x12q\n" +
@@ -6486,7 +6781,8 @@ const file_feishubotd_v1_command_proto_rawDesc = "" +
 	"\x13UpdateAgentResponse\x12).feishubotd.v1.UpdateAgentResponseRequest\x1a*.feishubotd.v1.UpdateAgentResponseResponse\x12l\n" +
 	"\x13FinishAgentResponse\x12).feishubotd.v1.FinishAgentResponseRequest\x1a*.feishubotd.v1.FinishAgentResponseResponse\x12o\n" +
 	"\x14ReplaceAgentResponse\x12*.feishubotd.v1.ReplaceAgentResponseRequest\x1a+.feishubotd.v1.ReplaceAgentResponseResponse\x12e\n" +
-	"\x10UploadAgentImage\x12&.feishubotd.v1.UploadAgentImageRequest\x1a'.feishubotd.v1.UploadAgentImageResponse(\x01\x12f\n" +
+	"\x10UploadAgentImage\x12&.feishubotd.v1.UploadAgentImageRequest\x1a'.feishubotd.v1.UploadAgentImageResponse(\x01\x12\\\n" +
+	"\rSendAgentFile\x12#.feishubotd.v1.SendAgentFileRequest\x1a$.feishubotd.v1.SendAgentFileResponse(\x01\x12f\n" +
 	"\x11SendAgentFollowUp\x12'.feishubotd.v1.SendAgentFollowUpRequest\x1a(.feishubotd.v1.SendAgentFollowUpResponse\x12x\n" +
 	"\x17RetainAgentConversation\x12-.feishubotd.v1.RetainAgentConversationRequest\x1a..feishubotd.v1.RetainAgentConversationResponse\x12{\n" +
 	"\x18ReleaseAgentConversation\x12..feishubotd.v1.ReleaseAgentConversationRequest\x1a/.feishubotd.v1.ReleaseAgentConversationResponse\x12c\n" +
@@ -6517,7 +6813,7 @@ func file_feishubotd_v1_command_proto_rawDescGZIP() []byte {
 }
 
 var file_feishubotd_v1_command_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
-var file_feishubotd_v1_command_proto_msgTypes = make([]protoimpl.MessageInfo, 77)
+var file_feishubotd_v1_command_proto_msgTypes = make([]protoimpl.MessageInfo, 81)
 var file_feishubotd_v1_command_proto_goTypes = []any{
 	(SenderKind)(0),                                 // 0: feishubotd.v1.SenderKind
 	(InboundAddressing)(0),                          // 1: feishubotd.v1.InboundAddressing
@@ -6556,70 +6852,74 @@ var file_feishubotd_v1_command_proto_goTypes = []any{
 	(*UploadAgentImageChunk)(nil),                   // 34: feishubotd.v1.UploadAgentImageChunk
 	(*UploadAgentImageRequest)(nil),                 // 35: feishubotd.v1.UploadAgentImageRequest
 	(*UploadAgentImageResponse)(nil),                // 36: feishubotd.v1.UploadAgentImageResponse
-	(*InboundCardAction)(nil),                       // 37: feishubotd.v1.InboundCardAction
-	(*InboundMessageReaction)(nil),                  // 38: feishubotd.v1.InboundMessageReaction
-	(*AgentResponseContent)(nil),                    // 39: feishubotd.v1.AgentResponseContent
-	(*AgentResponseAction)(nil),                     // 40: feishubotd.v1.AgentResponseAction
-	(*AgentTimelineStep)(nil),                       // 41: feishubotd.v1.AgentTimelineStep
-	(*StartAgentResponseRequest)(nil),               // 42: feishubotd.v1.StartAgentResponseRequest
-	(*UpdateAgentResponseRequest)(nil),              // 43: feishubotd.v1.UpdateAgentResponseRequest
-	(*FinishAgentResponseRequest)(nil),              // 44: feishubotd.v1.FinishAgentResponseRequest
-	(*AgentResponseReceipt)(nil),                    // 45: feishubotd.v1.AgentResponseReceipt
-	(*StartAgentResponseResponse)(nil),              // 46: feishubotd.v1.StartAgentResponseResponse
-	(*UpdateAgentResponseResponse)(nil),             // 47: feishubotd.v1.UpdateAgentResponseResponse
-	(*FinishAgentResponseResponse)(nil),             // 48: feishubotd.v1.FinishAgentResponseResponse
-	(*ReplaceAgentResponseRequest)(nil),             // 49: feishubotd.v1.ReplaceAgentResponseRequest
-	(*ReplaceAgentResponseResponse)(nil),            // 50: feishubotd.v1.ReplaceAgentResponseResponse
-	(*SendAgentFollowUpRequest)(nil),                // 51: feishubotd.v1.SendAgentFollowUpRequest
-	(*AgentFollowUpReceipt)(nil),                    // 52: feishubotd.v1.AgentFollowUpReceipt
-	(*SendAgentFollowUpResponse)(nil),               // 53: feishubotd.v1.SendAgentFollowUpResponse
-	(*PostAgentMessageRequest)(nil),                 // 54: feishubotd.v1.PostAgentMessageRequest
-	(*PostAgentMessageResponse)(nil),                // 55: feishubotd.v1.PostAgentMessageResponse
-	(*AgentCardStep)(nil),                           // 56: feishubotd.v1.AgentCardStep
-	(*AgentCardLink)(nil),                           // 57: feishubotd.v1.AgentCardLink
-	(*AgentCardContent)(nil),                        // 58: feishubotd.v1.AgentCardContent
-	(*PostAgentCardRequest)(nil),                    // 59: feishubotd.v1.PostAgentCardRequest
-	(*PostAgentCardResponse)(nil),                   // 60: feishubotd.v1.PostAgentCardResponse
-	(*UpdateAgentCardRequest)(nil),                  // 61: feishubotd.v1.UpdateAgentCardRequest
-	(*UpdateAgentCardResponse)(nil),                 // 62: feishubotd.v1.UpdateAgentCardResponse
-	(*PinAgentMessageRequest)(nil),                  // 63: feishubotd.v1.PinAgentMessageRequest
-	(*PinAgentMessageResponse)(nil),                 // 64: feishubotd.v1.PinAgentMessageResponse
-	(*CreateAgentChatRequest)(nil),                  // 65: feishubotd.v1.CreateAgentChatRequest
-	(*CreateAgentChatResponse)(nil),                 // 66: feishubotd.v1.CreateAgentChatResponse
-	(*InviteAgentChatMembersRequest)(nil),           // 67: feishubotd.v1.InviteAgentChatMembersRequest
-	(*InviteAgentChatMembersResponse)(nil),          // 68: feishubotd.v1.InviteAgentChatMembersResponse
-	(*RenameAgentChatRequest)(nil),                  // 69: feishubotd.v1.RenameAgentChatRequest
-	(*RenameAgentChatResponse)(nil),                 // 70: feishubotd.v1.RenameAgentChatResponse
-	(*SetAgentChatAnnouncementSectionRequest)(nil),  // 71: feishubotd.v1.SetAgentChatAnnouncementSectionRequest
-	(*SetAgentChatAnnouncementSectionResponse)(nil), // 72: feishubotd.v1.SetAgentChatAnnouncementSectionResponse
-	(*AdoptAgentChatRequest)(nil),                   // 73: feishubotd.v1.AdoptAgentChatRequest
-	(*AdoptAgentChatResponse)(nil),                  // 74: feishubotd.v1.AdoptAgentChatResponse
-	(*ReleaseAgentChatRequest)(nil),                 // 75: feishubotd.v1.ReleaseAgentChatRequest
-	(*ReleaseAgentChatResponse)(nil),                // 76: feishubotd.v1.ReleaseAgentChatResponse
-	(*AddAgentReactionRequest)(nil),                 // 77: feishubotd.v1.AddAgentReactionRequest
-	(*AddAgentReactionResponse)(nil),                // 78: feishubotd.v1.AddAgentReactionResponse
-	(*RegisterProviderRequest)(nil),                 // 79: feishubotd.v1.RegisterProviderRequest
-	(*RegisterProviderResponse)(nil),                // 80: feishubotd.v1.RegisterProviderResponse
-	(*RetainAgentConversationRequest)(nil),          // 81: feishubotd.v1.RetainAgentConversationRequest
-	(*RetainAgentConversationResponse)(nil),         // 82: feishubotd.v1.RetainAgentConversationResponse
-	(*ReleaseAgentConversationRequest)(nil),         // 83: feishubotd.v1.ReleaseAgentConversationRequest
-	(*ReleaseAgentConversationResponse)(nil),        // 84: feishubotd.v1.ReleaseAgentConversationResponse
-	nil,                                             // 85: feishubotd.v1.InboundCommand.MetadataEntry
-	nil,                                             // 86: feishubotd.v1.InboundAgentEvent.MetadataEntry
-	(*MarkdownContent)(nil),                         // 87: feishubotd.v1.MarkdownContent
-	(*CardContent)(nil),                             // 88: feishubotd.v1.CardContent
+	(*SendAgentFileHeader)(nil),                     // 37: feishubotd.v1.SendAgentFileHeader
+	(*SendAgentFileChunk)(nil),                      // 38: feishubotd.v1.SendAgentFileChunk
+	(*SendAgentFileRequest)(nil),                    // 39: feishubotd.v1.SendAgentFileRequest
+	(*SendAgentFileResponse)(nil),                   // 40: feishubotd.v1.SendAgentFileResponse
+	(*InboundCardAction)(nil),                       // 41: feishubotd.v1.InboundCardAction
+	(*InboundMessageReaction)(nil),                  // 42: feishubotd.v1.InboundMessageReaction
+	(*AgentResponseContent)(nil),                    // 43: feishubotd.v1.AgentResponseContent
+	(*AgentResponseAction)(nil),                     // 44: feishubotd.v1.AgentResponseAction
+	(*AgentTimelineStep)(nil),                       // 45: feishubotd.v1.AgentTimelineStep
+	(*StartAgentResponseRequest)(nil),               // 46: feishubotd.v1.StartAgentResponseRequest
+	(*UpdateAgentResponseRequest)(nil),              // 47: feishubotd.v1.UpdateAgentResponseRequest
+	(*FinishAgentResponseRequest)(nil),              // 48: feishubotd.v1.FinishAgentResponseRequest
+	(*AgentResponseReceipt)(nil),                    // 49: feishubotd.v1.AgentResponseReceipt
+	(*StartAgentResponseResponse)(nil),              // 50: feishubotd.v1.StartAgentResponseResponse
+	(*UpdateAgentResponseResponse)(nil),             // 51: feishubotd.v1.UpdateAgentResponseResponse
+	(*FinishAgentResponseResponse)(nil),             // 52: feishubotd.v1.FinishAgentResponseResponse
+	(*ReplaceAgentResponseRequest)(nil),             // 53: feishubotd.v1.ReplaceAgentResponseRequest
+	(*ReplaceAgentResponseResponse)(nil),            // 54: feishubotd.v1.ReplaceAgentResponseResponse
+	(*SendAgentFollowUpRequest)(nil),                // 55: feishubotd.v1.SendAgentFollowUpRequest
+	(*AgentFollowUpReceipt)(nil),                    // 56: feishubotd.v1.AgentFollowUpReceipt
+	(*SendAgentFollowUpResponse)(nil),               // 57: feishubotd.v1.SendAgentFollowUpResponse
+	(*PostAgentMessageRequest)(nil),                 // 58: feishubotd.v1.PostAgentMessageRequest
+	(*PostAgentMessageResponse)(nil),                // 59: feishubotd.v1.PostAgentMessageResponse
+	(*AgentCardStep)(nil),                           // 60: feishubotd.v1.AgentCardStep
+	(*AgentCardLink)(nil),                           // 61: feishubotd.v1.AgentCardLink
+	(*AgentCardContent)(nil),                        // 62: feishubotd.v1.AgentCardContent
+	(*PostAgentCardRequest)(nil),                    // 63: feishubotd.v1.PostAgentCardRequest
+	(*PostAgentCardResponse)(nil),                   // 64: feishubotd.v1.PostAgentCardResponse
+	(*UpdateAgentCardRequest)(nil),                  // 65: feishubotd.v1.UpdateAgentCardRequest
+	(*UpdateAgentCardResponse)(nil),                 // 66: feishubotd.v1.UpdateAgentCardResponse
+	(*PinAgentMessageRequest)(nil),                  // 67: feishubotd.v1.PinAgentMessageRequest
+	(*PinAgentMessageResponse)(nil),                 // 68: feishubotd.v1.PinAgentMessageResponse
+	(*CreateAgentChatRequest)(nil),                  // 69: feishubotd.v1.CreateAgentChatRequest
+	(*CreateAgentChatResponse)(nil),                 // 70: feishubotd.v1.CreateAgentChatResponse
+	(*InviteAgentChatMembersRequest)(nil),           // 71: feishubotd.v1.InviteAgentChatMembersRequest
+	(*InviteAgentChatMembersResponse)(nil),          // 72: feishubotd.v1.InviteAgentChatMembersResponse
+	(*RenameAgentChatRequest)(nil),                  // 73: feishubotd.v1.RenameAgentChatRequest
+	(*RenameAgentChatResponse)(nil),                 // 74: feishubotd.v1.RenameAgentChatResponse
+	(*SetAgentChatAnnouncementSectionRequest)(nil),  // 75: feishubotd.v1.SetAgentChatAnnouncementSectionRequest
+	(*SetAgentChatAnnouncementSectionResponse)(nil), // 76: feishubotd.v1.SetAgentChatAnnouncementSectionResponse
+	(*AdoptAgentChatRequest)(nil),                   // 77: feishubotd.v1.AdoptAgentChatRequest
+	(*AdoptAgentChatResponse)(nil),                  // 78: feishubotd.v1.AdoptAgentChatResponse
+	(*ReleaseAgentChatRequest)(nil),                 // 79: feishubotd.v1.ReleaseAgentChatRequest
+	(*ReleaseAgentChatResponse)(nil),                // 80: feishubotd.v1.ReleaseAgentChatResponse
+	(*AddAgentReactionRequest)(nil),                 // 81: feishubotd.v1.AddAgentReactionRequest
+	(*AddAgentReactionResponse)(nil),                // 82: feishubotd.v1.AddAgentReactionResponse
+	(*RegisterProviderRequest)(nil),                 // 83: feishubotd.v1.RegisterProviderRequest
+	(*RegisterProviderResponse)(nil),                // 84: feishubotd.v1.RegisterProviderResponse
+	(*RetainAgentConversationRequest)(nil),          // 85: feishubotd.v1.RetainAgentConversationRequest
+	(*RetainAgentConversationResponse)(nil),         // 86: feishubotd.v1.RetainAgentConversationResponse
+	(*ReleaseAgentConversationRequest)(nil),         // 87: feishubotd.v1.ReleaseAgentConversationRequest
+	(*ReleaseAgentConversationResponse)(nil),        // 88: feishubotd.v1.ReleaseAgentConversationResponse
+	nil,                                             // 89: feishubotd.v1.InboundCommand.MetadataEntry
+	nil,                                             // 90: feishubotd.v1.InboundAgentEvent.MetadataEntry
+	(*MarkdownContent)(nil),                         // 91: feishubotd.v1.MarkdownContent
+	(*CardContent)(nil),                             // 92: feishubotd.v1.CardContent
 }
 var file_feishubotd_v1_command_proto_depIdxs = []int32{
 	12, // 0: feishubotd.v1.SubscribeResponse.command:type_name -> feishubotd.v1.InboundCommand
-	85, // 1: feishubotd.v1.InboundCommand.metadata:type_name -> feishubotd.v1.InboundCommand.MetadataEntry
-	87, // 2: feishubotd.v1.RespondRequest.markdown:type_name -> feishubotd.v1.MarkdownContent
-	88, // 3: feishubotd.v1.RespondRequest.card:type_name -> feishubotd.v1.CardContent
+	89, // 1: feishubotd.v1.InboundCommand.metadata:type_name -> feishubotd.v1.InboundCommand.MetadataEntry
+	91, // 2: feishubotd.v1.RespondRequest.markdown:type_name -> feishubotd.v1.MarkdownContent
+	92, // 3: feishubotd.v1.RespondRequest.card:type_name -> feishubotd.v1.CardContent
 	17, // 4: feishubotd.v1.SubscribeAgentEventsResponse.event:type_name -> feishubotd.v1.InboundAgentEvent
-	86, // 5: feishubotd.v1.InboundAgentEvent.metadata:type_name -> feishubotd.v1.InboundAgentEvent.MetadataEntry
+	90, // 5: feishubotd.v1.InboundAgentEvent.metadata:type_name -> feishubotd.v1.InboundAgentEvent.MetadataEntry
 	0,  // 6: feishubotd.v1.InboundAgentEvent.sender_kind:type_name -> feishubotd.v1.SenderKind
 	18, // 7: feishubotd.v1.InboundAgentEvent.message:type_name -> feishubotd.v1.InboundAgentMessage
-	37, // 8: feishubotd.v1.InboundAgentEvent.card_action:type_name -> feishubotd.v1.InboundCardAction
-	38, // 9: feishubotd.v1.InboundAgentEvent.message_reaction:type_name -> feishubotd.v1.InboundMessageReaction
+	41, // 8: feishubotd.v1.InboundAgentEvent.card_action:type_name -> feishubotd.v1.InboundCardAction
+	42, // 9: feishubotd.v1.InboundAgentEvent.message_reaction:type_name -> feishubotd.v1.InboundMessageReaction
 	1,  // 10: feishubotd.v1.InboundAgentMessage.addressing:type_name -> feishubotd.v1.InboundAddressing
 	21, // 11: feishubotd.v1.InboundAgentMessage.mentions:type_name -> feishubotd.v1.InboundMention
 	20, // 12: feishubotd.v1.InboundAgentMessage.sender_identity:type_name -> feishubotd.v1.InboundAgentSenderIdentity
@@ -6637,79 +6937,84 @@ var file_feishubotd_v1_command_proto_depIdxs = []int32{
 	31, // 24: feishubotd.v1.GetAgentAttachedContextResponse.file_chunk:type_name -> feishubotd.v1.AgentAttachedContextFileChunk
 	33, // 25: feishubotd.v1.UploadAgentImageRequest.header:type_name -> feishubotd.v1.UploadAgentImageHeader
 	34, // 26: feishubotd.v1.UploadAgentImageRequest.chunk:type_name -> feishubotd.v1.UploadAgentImageChunk
-	4,  // 27: feishubotd.v1.InboundMessageReaction.operation:type_name -> feishubotd.v1.MessageReactionOperation
-	40, // 28: feishubotd.v1.AgentResponseContent.actions:type_name -> feishubotd.v1.AgentResponseAction
-	5,  // 29: feishubotd.v1.AgentResponseAction.style:type_name -> feishubotd.v1.AgentResponseActionStyle
-	6,  // 30: feishubotd.v1.AgentTimelineStep.state:type_name -> feishubotd.v1.AgentTimelineStepState
-	39, // 31: feishubotd.v1.StartAgentResponseRequest.content:type_name -> feishubotd.v1.AgentResponseContent
-	41, // 32: feishubotd.v1.StartAgentResponseRequest.timeline_steps:type_name -> feishubotd.v1.AgentTimelineStep
-	41, // 33: feishubotd.v1.UpdateAgentResponseRequest.timeline_steps:type_name -> feishubotd.v1.AgentTimelineStep
-	7,  // 34: feishubotd.v1.FinishAgentResponseRequest.outcome:type_name -> feishubotd.v1.AgentResponseOutcome
-	41, // 35: feishubotd.v1.FinishAgentResponseRequest.timeline_steps:type_name -> feishubotd.v1.AgentTimelineStep
-	8,  // 36: feishubotd.v1.AgentResponseReceipt.phase:type_name -> feishubotd.v1.AgentResponsePhase
-	45, // 37: feishubotd.v1.StartAgentResponseResponse.response:type_name -> feishubotd.v1.AgentResponseReceipt
-	45, // 38: feishubotd.v1.UpdateAgentResponseResponse.response:type_name -> feishubotd.v1.AgentResponseReceipt
-	45, // 39: feishubotd.v1.FinishAgentResponseResponse.response:type_name -> feishubotd.v1.AgentResponseReceipt
-	45, // 40: feishubotd.v1.ReplaceAgentResponseResponse.response:type_name -> feishubotd.v1.AgentResponseReceipt
-	52, // 41: feishubotd.v1.SendAgentFollowUpResponse.follow_up:type_name -> feishubotd.v1.AgentFollowUpReceipt
-	9,  // 42: feishubotd.v1.AgentCardContent.state:type_name -> feishubotd.v1.AgentCardState
-	56, // 43: feishubotd.v1.AgentCardContent.steps:type_name -> feishubotd.v1.AgentCardStep
-	57, // 44: feishubotd.v1.AgentCardContent.links:type_name -> feishubotd.v1.AgentCardLink
-	58, // 45: feishubotd.v1.PostAgentCardRequest.content:type_name -> feishubotd.v1.AgentCardContent
-	58, // 46: feishubotd.v1.UpdateAgentCardRequest.content:type_name -> feishubotd.v1.AgentCardContent
-	10, // 47: feishubotd.v1.CommandService.Subscribe:input_type -> feishubotd.v1.SubscribeRequest
-	13, // 48: feishubotd.v1.CommandService.Respond:input_type -> feishubotd.v1.RespondRequest
-	15, // 49: feishubotd.v1.CommandService.SubscribeAgentEvents:input_type -> feishubotd.v1.SubscribeAgentEventsRequest
-	22, // 50: feishubotd.v1.CommandService.GetAgentAttachedContext:input_type -> feishubotd.v1.GetAgentAttachedContextRequest
-	42, // 51: feishubotd.v1.CommandService.StartAgentResponse:input_type -> feishubotd.v1.StartAgentResponseRequest
-	43, // 52: feishubotd.v1.CommandService.UpdateAgentResponse:input_type -> feishubotd.v1.UpdateAgentResponseRequest
-	44, // 53: feishubotd.v1.CommandService.FinishAgentResponse:input_type -> feishubotd.v1.FinishAgentResponseRequest
-	49, // 54: feishubotd.v1.CommandService.ReplaceAgentResponse:input_type -> feishubotd.v1.ReplaceAgentResponseRequest
-	35, // 55: feishubotd.v1.CommandService.UploadAgentImage:input_type -> feishubotd.v1.UploadAgentImageRequest
-	51, // 56: feishubotd.v1.CommandService.SendAgentFollowUp:input_type -> feishubotd.v1.SendAgentFollowUpRequest
-	81, // 57: feishubotd.v1.CommandService.RetainAgentConversation:input_type -> feishubotd.v1.RetainAgentConversationRequest
-	83, // 58: feishubotd.v1.CommandService.ReleaseAgentConversation:input_type -> feishubotd.v1.ReleaseAgentConversationRequest
-	77, // 59: feishubotd.v1.CommandService.AddAgentReaction:input_type -> feishubotd.v1.AddAgentReactionRequest
-	54, // 60: feishubotd.v1.CommandService.PostAgentMessage:input_type -> feishubotd.v1.PostAgentMessageRequest
-	59, // 61: feishubotd.v1.CommandService.PostAgentCard:input_type -> feishubotd.v1.PostAgentCardRequest
-	61, // 62: feishubotd.v1.CommandService.UpdateAgentCard:input_type -> feishubotd.v1.UpdateAgentCardRequest
-	63, // 63: feishubotd.v1.CommandService.PinAgentMessage:input_type -> feishubotd.v1.PinAgentMessageRequest
-	65, // 64: feishubotd.v1.CommandService.CreateAgentChat:input_type -> feishubotd.v1.CreateAgentChatRequest
-	67, // 65: feishubotd.v1.CommandService.InviteAgentChatMembers:input_type -> feishubotd.v1.InviteAgentChatMembersRequest
-	69, // 66: feishubotd.v1.CommandService.RenameAgentChat:input_type -> feishubotd.v1.RenameAgentChatRequest
-	71, // 67: feishubotd.v1.CommandService.SetAgentChatAnnouncementSection:input_type -> feishubotd.v1.SetAgentChatAnnouncementSectionRequest
-	73, // 68: feishubotd.v1.CommandService.AdoptAgentChat:input_type -> feishubotd.v1.AdoptAgentChatRequest
-	75, // 69: feishubotd.v1.CommandService.ReleaseAgentChat:input_type -> feishubotd.v1.ReleaseAgentChatRequest
-	79, // 70: feishubotd.v1.ProviderService.RegisterProvider:input_type -> feishubotd.v1.RegisterProviderRequest
-	11, // 71: feishubotd.v1.CommandService.Subscribe:output_type -> feishubotd.v1.SubscribeResponse
-	14, // 72: feishubotd.v1.CommandService.Respond:output_type -> feishubotd.v1.RespondResponse
-	16, // 73: feishubotd.v1.CommandService.SubscribeAgentEvents:output_type -> feishubotd.v1.SubscribeAgentEventsResponse
-	32, // 74: feishubotd.v1.CommandService.GetAgentAttachedContext:output_type -> feishubotd.v1.GetAgentAttachedContextResponse
-	46, // 75: feishubotd.v1.CommandService.StartAgentResponse:output_type -> feishubotd.v1.StartAgentResponseResponse
-	47, // 76: feishubotd.v1.CommandService.UpdateAgentResponse:output_type -> feishubotd.v1.UpdateAgentResponseResponse
-	48, // 77: feishubotd.v1.CommandService.FinishAgentResponse:output_type -> feishubotd.v1.FinishAgentResponseResponse
-	50, // 78: feishubotd.v1.CommandService.ReplaceAgentResponse:output_type -> feishubotd.v1.ReplaceAgentResponseResponse
-	36, // 79: feishubotd.v1.CommandService.UploadAgentImage:output_type -> feishubotd.v1.UploadAgentImageResponse
-	53, // 80: feishubotd.v1.CommandService.SendAgentFollowUp:output_type -> feishubotd.v1.SendAgentFollowUpResponse
-	82, // 81: feishubotd.v1.CommandService.RetainAgentConversation:output_type -> feishubotd.v1.RetainAgentConversationResponse
-	84, // 82: feishubotd.v1.CommandService.ReleaseAgentConversation:output_type -> feishubotd.v1.ReleaseAgentConversationResponse
-	78, // 83: feishubotd.v1.CommandService.AddAgentReaction:output_type -> feishubotd.v1.AddAgentReactionResponse
-	55, // 84: feishubotd.v1.CommandService.PostAgentMessage:output_type -> feishubotd.v1.PostAgentMessageResponse
-	60, // 85: feishubotd.v1.CommandService.PostAgentCard:output_type -> feishubotd.v1.PostAgentCardResponse
-	62, // 86: feishubotd.v1.CommandService.UpdateAgentCard:output_type -> feishubotd.v1.UpdateAgentCardResponse
-	64, // 87: feishubotd.v1.CommandService.PinAgentMessage:output_type -> feishubotd.v1.PinAgentMessageResponse
-	66, // 88: feishubotd.v1.CommandService.CreateAgentChat:output_type -> feishubotd.v1.CreateAgentChatResponse
-	68, // 89: feishubotd.v1.CommandService.InviteAgentChatMembers:output_type -> feishubotd.v1.InviteAgentChatMembersResponse
-	70, // 90: feishubotd.v1.CommandService.RenameAgentChat:output_type -> feishubotd.v1.RenameAgentChatResponse
-	72, // 91: feishubotd.v1.CommandService.SetAgentChatAnnouncementSection:output_type -> feishubotd.v1.SetAgentChatAnnouncementSectionResponse
-	74, // 92: feishubotd.v1.CommandService.AdoptAgentChat:output_type -> feishubotd.v1.AdoptAgentChatResponse
-	76, // 93: feishubotd.v1.CommandService.ReleaseAgentChat:output_type -> feishubotd.v1.ReleaseAgentChatResponse
-	80, // 94: feishubotd.v1.ProviderService.RegisterProvider:output_type -> feishubotd.v1.RegisterProviderResponse
-	71, // [71:95] is the sub-list for method output_type
-	47, // [47:71] is the sub-list for method input_type
-	47, // [47:47] is the sub-list for extension type_name
-	47, // [47:47] is the sub-list for extension extendee
-	0,  // [0:47] is the sub-list for field type_name
+	37, // 27: feishubotd.v1.SendAgentFileRequest.header:type_name -> feishubotd.v1.SendAgentFileHeader
+	38, // 28: feishubotd.v1.SendAgentFileRequest.chunk:type_name -> feishubotd.v1.SendAgentFileChunk
+	56, // 29: feishubotd.v1.SendAgentFileResponse.file:type_name -> feishubotd.v1.AgentFollowUpReceipt
+	4,  // 30: feishubotd.v1.InboundMessageReaction.operation:type_name -> feishubotd.v1.MessageReactionOperation
+	44, // 31: feishubotd.v1.AgentResponseContent.actions:type_name -> feishubotd.v1.AgentResponseAction
+	5,  // 32: feishubotd.v1.AgentResponseAction.style:type_name -> feishubotd.v1.AgentResponseActionStyle
+	6,  // 33: feishubotd.v1.AgentTimelineStep.state:type_name -> feishubotd.v1.AgentTimelineStepState
+	43, // 34: feishubotd.v1.StartAgentResponseRequest.content:type_name -> feishubotd.v1.AgentResponseContent
+	45, // 35: feishubotd.v1.StartAgentResponseRequest.timeline_steps:type_name -> feishubotd.v1.AgentTimelineStep
+	45, // 36: feishubotd.v1.UpdateAgentResponseRequest.timeline_steps:type_name -> feishubotd.v1.AgentTimelineStep
+	7,  // 37: feishubotd.v1.FinishAgentResponseRequest.outcome:type_name -> feishubotd.v1.AgentResponseOutcome
+	45, // 38: feishubotd.v1.FinishAgentResponseRequest.timeline_steps:type_name -> feishubotd.v1.AgentTimelineStep
+	8,  // 39: feishubotd.v1.AgentResponseReceipt.phase:type_name -> feishubotd.v1.AgentResponsePhase
+	49, // 40: feishubotd.v1.StartAgentResponseResponse.response:type_name -> feishubotd.v1.AgentResponseReceipt
+	49, // 41: feishubotd.v1.UpdateAgentResponseResponse.response:type_name -> feishubotd.v1.AgentResponseReceipt
+	49, // 42: feishubotd.v1.FinishAgentResponseResponse.response:type_name -> feishubotd.v1.AgentResponseReceipt
+	49, // 43: feishubotd.v1.ReplaceAgentResponseResponse.response:type_name -> feishubotd.v1.AgentResponseReceipt
+	56, // 44: feishubotd.v1.SendAgentFollowUpResponse.follow_up:type_name -> feishubotd.v1.AgentFollowUpReceipt
+	9,  // 45: feishubotd.v1.AgentCardContent.state:type_name -> feishubotd.v1.AgentCardState
+	60, // 46: feishubotd.v1.AgentCardContent.steps:type_name -> feishubotd.v1.AgentCardStep
+	61, // 47: feishubotd.v1.AgentCardContent.links:type_name -> feishubotd.v1.AgentCardLink
+	62, // 48: feishubotd.v1.PostAgentCardRequest.content:type_name -> feishubotd.v1.AgentCardContent
+	62, // 49: feishubotd.v1.UpdateAgentCardRequest.content:type_name -> feishubotd.v1.AgentCardContent
+	10, // 50: feishubotd.v1.CommandService.Subscribe:input_type -> feishubotd.v1.SubscribeRequest
+	13, // 51: feishubotd.v1.CommandService.Respond:input_type -> feishubotd.v1.RespondRequest
+	15, // 52: feishubotd.v1.CommandService.SubscribeAgentEvents:input_type -> feishubotd.v1.SubscribeAgentEventsRequest
+	22, // 53: feishubotd.v1.CommandService.GetAgentAttachedContext:input_type -> feishubotd.v1.GetAgentAttachedContextRequest
+	46, // 54: feishubotd.v1.CommandService.StartAgentResponse:input_type -> feishubotd.v1.StartAgentResponseRequest
+	47, // 55: feishubotd.v1.CommandService.UpdateAgentResponse:input_type -> feishubotd.v1.UpdateAgentResponseRequest
+	48, // 56: feishubotd.v1.CommandService.FinishAgentResponse:input_type -> feishubotd.v1.FinishAgentResponseRequest
+	53, // 57: feishubotd.v1.CommandService.ReplaceAgentResponse:input_type -> feishubotd.v1.ReplaceAgentResponseRequest
+	35, // 58: feishubotd.v1.CommandService.UploadAgentImage:input_type -> feishubotd.v1.UploadAgentImageRequest
+	39, // 59: feishubotd.v1.CommandService.SendAgentFile:input_type -> feishubotd.v1.SendAgentFileRequest
+	55, // 60: feishubotd.v1.CommandService.SendAgentFollowUp:input_type -> feishubotd.v1.SendAgentFollowUpRequest
+	85, // 61: feishubotd.v1.CommandService.RetainAgentConversation:input_type -> feishubotd.v1.RetainAgentConversationRequest
+	87, // 62: feishubotd.v1.CommandService.ReleaseAgentConversation:input_type -> feishubotd.v1.ReleaseAgentConversationRequest
+	81, // 63: feishubotd.v1.CommandService.AddAgentReaction:input_type -> feishubotd.v1.AddAgentReactionRequest
+	58, // 64: feishubotd.v1.CommandService.PostAgentMessage:input_type -> feishubotd.v1.PostAgentMessageRequest
+	63, // 65: feishubotd.v1.CommandService.PostAgentCard:input_type -> feishubotd.v1.PostAgentCardRequest
+	65, // 66: feishubotd.v1.CommandService.UpdateAgentCard:input_type -> feishubotd.v1.UpdateAgentCardRequest
+	67, // 67: feishubotd.v1.CommandService.PinAgentMessage:input_type -> feishubotd.v1.PinAgentMessageRequest
+	69, // 68: feishubotd.v1.CommandService.CreateAgentChat:input_type -> feishubotd.v1.CreateAgentChatRequest
+	71, // 69: feishubotd.v1.CommandService.InviteAgentChatMembers:input_type -> feishubotd.v1.InviteAgentChatMembersRequest
+	73, // 70: feishubotd.v1.CommandService.RenameAgentChat:input_type -> feishubotd.v1.RenameAgentChatRequest
+	75, // 71: feishubotd.v1.CommandService.SetAgentChatAnnouncementSection:input_type -> feishubotd.v1.SetAgentChatAnnouncementSectionRequest
+	77, // 72: feishubotd.v1.CommandService.AdoptAgentChat:input_type -> feishubotd.v1.AdoptAgentChatRequest
+	79, // 73: feishubotd.v1.CommandService.ReleaseAgentChat:input_type -> feishubotd.v1.ReleaseAgentChatRequest
+	83, // 74: feishubotd.v1.ProviderService.RegisterProvider:input_type -> feishubotd.v1.RegisterProviderRequest
+	11, // 75: feishubotd.v1.CommandService.Subscribe:output_type -> feishubotd.v1.SubscribeResponse
+	14, // 76: feishubotd.v1.CommandService.Respond:output_type -> feishubotd.v1.RespondResponse
+	16, // 77: feishubotd.v1.CommandService.SubscribeAgentEvents:output_type -> feishubotd.v1.SubscribeAgentEventsResponse
+	32, // 78: feishubotd.v1.CommandService.GetAgentAttachedContext:output_type -> feishubotd.v1.GetAgentAttachedContextResponse
+	50, // 79: feishubotd.v1.CommandService.StartAgentResponse:output_type -> feishubotd.v1.StartAgentResponseResponse
+	51, // 80: feishubotd.v1.CommandService.UpdateAgentResponse:output_type -> feishubotd.v1.UpdateAgentResponseResponse
+	52, // 81: feishubotd.v1.CommandService.FinishAgentResponse:output_type -> feishubotd.v1.FinishAgentResponseResponse
+	54, // 82: feishubotd.v1.CommandService.ReplaceAgentResponse:output_type -> feishubotd.v1.ReplaceAgentResponseResponse
+	36, // 83: feishubotd.v1.CommandService.UploadAgentImage:output_type -> feishubotd.v1.UploadAgentImageResponse
+	40, // 84: feishubotd.v1.CommandService.SendAgentFile:output_type -> feishubotd.v1.SendAgentFileResponse
+	57, // 85: feishubotd.v1.CommandService.SendAgentFollowUp:output_type -> feishubotd.v1.SendAgentFollowUpResponse
+	86, // 86: feishubotd.v1.CommandService.RetainAgentConversation:output_type -> feishubotd.v1.RetainAgentConversationResponse
+	88, // 87: feishubotd.v1.CommandService.ReleaseAgentConversation:output_type -> feishubotd.v1.ReleaseAgentConversationResponse
+	82, // 88: feishubotd.v1.CommandService.AddAgentReaction:output_type -> feishubotd.v1.AddAgentReactionResponse
+	59, // 89: feishubotd.v1.CommandService.PostAgentMessage:output_type -> feishubotd.v1.PostAgentMessageResponse
+	64, // 90: feishubotd.v1.CommandService.PostAgentCard:output_type -> feishubotd.v1.PostAgentCardResponse
+	66, // 91: feishubotd.v1.CommandService.UpdateAgentCard:output_type -> feishubotd.v1.UpdateAgentCardResponse
+	68, // 92: feishubotd.v1.CommandService.PinAgentMessage:output_type -> feishubotd.v1.PinAgentMessageResponse
+	70, // 93: feishubotd.v1.CommandService.CreateAgentChat:output_type -> feishubotd.v1.CreateAgentChatResponse
+	72, // 94: feishubotd.v1.CommandService.InviteAgentChatMembers:output_type -> feishubotd.v1.InviteAgentChatMembersResponse
+	74, // 95: feishubotd.v1.CommandService.RenameAgentChat:output_type -> feishubotd.v1.RenameAgentChatResponse
+	76, // 96: feishubotd.v1.CommandService.SetAgentChatAnnouncementSection:output_type -> feishubotd.v1.SetAgentChatAnnouncementSectionResponse
+	78, // 97: feishubotd.v1.CommandService.AdoptAgentChat:output_type -> feishubotd.v1.AdoptAgentChatResponse
+	80, // 98: feishubotd.v1.CommandService.ReleaseAgentChat:output_type -> feishubotd.v1.ReleaseAgentChatResponse
+	84, // 99: feishubotd.v1.ProviderService.RegisterProvider:output_type -> feishubotd.v1.RegisterProviderResponse
+	75, // [75:100] is the sub-list for method output_type
+	50, // [50:75] is the sub-list for method input_type
+	50, // [50:50] is the sub-list for extension type_name
+	50, // [50:50] is the sub-list for extension extendee
+	0,  // [0:50] is the sub-list for field type_name
 }
 
 func init() { file_feishubotd_v1_command_proto_init() }
@@ -6737,12 +7042,16 @@ func file_feishubotd_v1_command_proto_init() {
 		(*UploadAgentImageRequest_Header)(nil),
 		(*UploadAgentImageRequest_Chunk)(nil),
 	}
-	file_feishubotd_v1_command_proto_msgTypes[44].OneofWrappers = []any{
+	file_feishubotd_v1_command_proto_msgTypes[29].OneofWrappers = []any{
+		(*SendAgentFileRequest_Header)(nil),
+		(*SendAgentFileRequest_Chunk)(nil),
+	}
+	file_feishubotd_v1_command_proto_msgTypes[48].OneofWrappers = []any{
 		(*PostAgentMessageRequest_ChatAlias)(nil),
 		(*PostAgentMessageRequest_ReplyToMessageRef)(nil),
 		(*PostAgentMessageRequest_DirectUserId)(nil),
 	}
-	file_feishubotd_v1_command_proto_msgTypes[49].OneofWrappers = []any{
+	file_feishubotd_v1_command_proto_msgTypes[53].OneofWrappers = []any{
 		(*PostAgentCardRequest_ChatAlias)(nil),
 		(*PostAgentCardRequest_ReplyToMessageRef)(nil),
 	}
@@ -6752,7 +7061,7 @@ func file_feishubotd_v1_command_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_feishubotd_v1_command_proto_rawDesc), len(file_feishubotd_v1_command_proto_rawDesc)),
 			NumEnums:      10,
-			NumMessages:   77,
+			NumMessages:   81,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

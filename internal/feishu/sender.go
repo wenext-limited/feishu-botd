@@ -113,6 +113,7 @@ type ChannelSender struct {
 	reactionAPI     reactionAPI
 	contactUserAPI  contactUserAPI
 	imageAPI        imageAPI
+	fileAPI         fileAPI
 	attachedContext AttachedContextLookup
 
 	// contactNameCache memoizes DisplayName lookups; see its doc comment in
@@ -137,6 +138,14 @@ func NewChannelSender(appID, appSecret string, logger *slog.Logger) *ChannelSend
 		lark.WithReqTimeout(15*time.Second),
 		lark.WithLogger(safeSDKLogger{logger: logger}),
 	)
+	// The SDK fixes one HTTP timeout per client, and a file upload needs longer
+	// than the ordinary calls above.
+	uploadClient := lark.NewClient(
+		appID,
+		appSecret,
+		lark.WithReqTimeout(FileUploadTimeout),
+		lark.WithLogger(safeSDKLogger{logger: logger}),
+	)
 	return &ChannelSender{
 		appID:          appID,
 		appSecret:      appSecret,
@@ -155,6 +164,7 @@ func NewChannelSender(appID, appSecret string, logger *slog.Logger) *ChannelSend
 		reactionAPI:             client.Im.V1.MessageReaction,
 		contactUserAPI:          client.Contact.V3.User,
 		imageAPI:                client.Im.V1.Image,
+		fileAPI:                 uploadClient.Im.V1.File,
 		attachedContext:         newSDKAttachedContextLookup(client.Im.V1.Message, client.Im.V1.MessageResource),
 	}
 }

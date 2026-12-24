@@ -42,6 +42,7 @@
       "allow_conversation_leases": false,
       "allow_message_reactions": false,
       "allow_image_upload": false,
+      "allow_file_send": false,
       "allow_sender_email": false,
       "allow_legacy_commands": false,
       "allow_ambient_messages": false,

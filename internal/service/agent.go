@@ -575,13 +575,19 @@ type agentResponse struct {
 	// threadRef is the thread holding the card, empty outside one.
 	// ownsThread says the card opened it, which makes every later message in
 	// it a reply to this provider (see resolveAgentReplyOwner).
-	threadRef     string
-	ownsThread    bool
-	actionDigests map[string]string
-	revision      uint64
-	phase         AgentResponsePhase
-	markdown      string
-	timeline      agentTimelineState
+	threadRef  string
+	ownsThread bool
+	// chatID, unconfiguredGroup, and inThread are where a file sent beside
+	// this card goes; see fileTarget. All three are fixed at Start.
+	chatID            string
+	unconfiguredGroup bool
+	inThread          bool
+	files             agentFileLedger
+	actionDigests     map[string]string
+	revision          uint64
+	phase             AgentResponsePhase
+	markdown          string
+	timeline          agentTimelineState
 	// cotChatID and cotOriginMessageID are captured once, at Start, from
 	// exactly the resolution Start already does for the card send — even
 	// when Start's own snapshot has no steps yet, so a later Update or
@@ -1196,13 +1202,18 @@ func (s *Service) StartAgentResponse(ctx context.Context, in StartAgentResponseI
 		messageRef:     messageRef,
 		threadRef:      feishu.ThreadRefForApp(delivery.appAlias, delivery.threadID),
 		ownsThread:     delivery.ownsThread,
-		actionDigests:  cloneStringMap(delivery.actionDigests),
-		revision:       1,
-		phase:          AgentResponsePhaseStreaming,
-		markdown:       normalizedInitialMarkdown(in.Content.Markdown),
-		timeline:       card.timeline,
-		operations:     make(map[string]*agentOperation),
-		expiresAt:      time.Now().Add(b.ttl),
+		// chatID is empty when a retry skipped the card send above, so fall
+		// back to the ingress chat; a direct message has no other route.
+		chatID:            firstNonEmptyString(chatID, delivery.input.ChatID),
+		unconfiguredGroup: delivery.input.UnconfiguredGroup,
+		inThread:          delivery.threadID != "" || strings.TrimSpace(delivery.input.Metadata["thread_id"]) != "",
+		actionDigests:     cloneStringMap(delivery.actionDigests),
+		revision:          1,
+		phase:             AgentResponsePhaseStreaming,
+		markdown:          normalizedInitialMarkdown(in.Content.Markdown),
+		timeline:          card.timeline,
+		operations:        make(map[string]*agentOperation),
+		expiresAt:         time.Now().Add(b.ttl),
 		// Captured here regardless of whether Start's own snapshot has
 		// steps: a lazily created CoT during Update or Finish still needs
 		// something to bind to, and this is the only point in the response's

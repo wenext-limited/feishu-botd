@@ -39,6 +39,12 @@ service CommandService {
   // streaming: image bytes must not be bounded by unary gRPC message limits.
   rpc UploadAgentImage(stream UploadAgentImageRequest) returns (UploadAgentImageResponse);
 
+  // SendAgentFile sends one file beside an answer this provider started: an
+  // ordinary file message in a direct message, or a reply to the response card
+  // in a group or in a direct-message thread. botd picks the target from what
+  // it stored at Start. Requires allow_file_send.
+  rpc SendAgentFile(stream SendAgentFileRequest) returns (SendAgentFileResponse);
+
   // SendAgentFollowUp posts one later message into a conversation that already
   // delivered an agent event to this provider. This is the compatibility path
   // when a terminal response handle is unavailable for in-place replacement.
@@ -291,6 +297,12 @@ message InboundAgentMessage {
   // user_id. This app's own bot is not listed when the app configures its
   // bot identity (bot_open_id, bot_user_id, bot_union_id, or bot_names).
   repeated InboundBotMention bot_mentions = 13;
+  // The message is a Feishu file sent alone in a direct message, so text,
+  // command, and command_text are empty. Read the file with
+  // GetAgentAttachedContext promptly: that access expires 10 minutes after the
+  // event. Delivered only to a provider granted allow_file_only_messages that
+  // subscribed with include_unmatched_messages.
+  bool attachment_only = 14;
 }
 
 message InboundBotMention {
@@ -506,6 +518,40 @@ message UploadAgentImageResponse {
   bool duplicate = 2;
   // Image type as botd sniffed it from the bytes, not as the provider claimed.
   string media_type = 3;
+}
+
+// One outbound file. The stream is this header, then chunks whose bytes add up
+// to exactly byte_size and hash to sha256; botd sends nothing otherwise.
+message SendAgentFileHeader {
+  string provider = 1; // must match the bearer-authenticated principal
+  // The response the file belongs to, from StartAgentResponse. Valid while
+  // botd remembers the response, before or after Finish.
+  string response_id = 2;
+  // Provider-generated idempotency key. Replaying it with the same name and
+  // bytes returns the first receipt with duplicate=true; reusing it with a
+  // different file is rejected as operation_conflict.
+  string operation_id = 3;
+  // Display name: a base name of at most 256 bytes, with no path separators
+  // or control characters.
+  string file_name = 4;
+  uint64 byte_size = 5; // 1 byte to 5 MiB
+  bytes sha256 = 6; // raw 32-byte digest of the whole file
+}
+
+message SendAgentFileChunk {
+  bytes data = 1; // at most 64 KiB per frame
+}
+
+message SendAgentFileRequest {
+  // The first frame must be the header; every later frame must be a chunk.
+  oneof frame {
+    SendAgentFileHeader header = 1;
+    SendAgentFileChunk chunk = 2;
+  }
+}
+
+message SendAgentFileResponse {
+  AgentFollowUpReceipt file = 1;
 }
 
 message InboundCardAction {

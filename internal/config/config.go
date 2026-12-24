@@ -96,9 +96,13 @@ type AgentProviderConfig struct {
 	AllowLegacyCommands     bool
 	// AllowImageUpload permits the provider to spend the bot's identity and
 	// upload quota putting images into Feishu. It is separate from every other
-	// grant because it is the only one that writes a durable tenant-side object
-	// from provider-supplied bytes.
+	// grant because it writes a durable tenant-side object from
+	// provider-supplied bytes.
 	AllowImageUpload bool
+	// AllowFileSend permits the provider to send a file of any type beside an
+	// answer it started, as a visible message. botd does not inspect the
+	// bytes, so the provider decides what may leave its host.
+	AllowFileSend bool
 	// AllowAttachedVideo permits the provider to receive downloaded, bounded
 	// video bytes in the attached-context snapshot (ADR-0126), instead of the
 	// default "[unsupported video file]" placeholder. Unlike every other
@@ -518,6 +522,13 @@ func (c Config) ProviderAllowsImageUpload(provider string) bool {
 	return configured && providerCfg.AllowImageUpload
 }
 
+// ProviderAllowsFileSend is an explicit outbound-write grant, separate from
+// image upload and follow-ups. Omission always denies.
+func (c Config) ProviderAllowsFileSend(provider string) bool {
+	providerCfg, configured := c.AgentProviders[strings.TrimSpace(provider)]
+	return configured && providerCfg.AllowFileSend
+}
+
 // ProviderAllowsAgentReactions is an explicit outbound-write grant, like
 // ProviderAllowsImageUpload. Omission always denies.
 func (c Config) ProviderAllowsAgentReactions(provider string) bool {
@@ -779,6 +790,7 @@ func LoadFromEnv() (Config, error) {
 			AllowMessageReactions:    providerCfg.AllowMessageReactions,
 			AllowLegacyCommands:      providerCfg.AllowLegacyCommands,
 			AllowImageUpload:         providerCfg.AllowImageUpload,
+			AllowFileSend:            providerCfg.AllowFileSend,
 			AllowAttachedVideo:       providerCfg.AllowAttachedVideo,
 			AllowAttachedFiles:       providerCfg.AllowAttachedFiles,
 			AllowAgentReactions:      providerCfg.AllowAgentReactions,
@@ -961,6 +973,7 @@ type fileAgentProviderConfig struct {
 	AllowMessageReactions   bool               `json:"allow_message_reactions"`
 	AllowLegacyCommands     bool               `json:"allow_legacy_commands"`
 	AllowImageUpload        bool               `json:"allow_image_upload"`
+	AllowFileSend           bool               `json:"allow_file_send"`
 	AllowAttachedVideo      bool               `json:"allow_attached_video"`
 	AllowAttachedFiles      bool               `json:"allow_attached_files"`
 	AllowAgentReactions     bool               `json:"allow_agent_reactions"`
@@ -1732,6 +1745,7 @@ func normalizeAgentProviderConfigs(in map[string]fileAgentProviderConfig) (map[s
 			AllowMessageReactions:          providerCfg.AllowMessageReactions,
 			AllowLegacyCommands:            providerCfg.AllowLegacyCommands,
 			AllowImageUpload:               providerCfg.AllowImageUpload,
+			AllowFileSend:                  providerCfg.AllowFileSend,
 			AllowAttachedVideo:             providerCfg.AllowAttachedVideo,
 			AllowAttachedFiles:             providerCfg.AllowAttachedFiles,
 			AllowAgentReactions:            providerCfg.AllowAgentReactions,

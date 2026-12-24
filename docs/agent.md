@@ -26,7 +26,9 @@ For every app served by this process, use an enterprise custom app in the
 delivery does not support store apps):
 
 1. Add the bot capability.
-2. Grant `im:message:send_as_bot` and `cardkit:card:write`.
+2. Grant `im:message:send_as_bot` and `cardkit:card:write`. For a provider granted
+   `allow_image_upload` or `allow_file_send`, also grant `im:resource` or the
+   narrower `im:resource:upload`.
 3. For direct messages, grant `im:message.p2p_msg:readonly`. For group mentions,
    grant `im:message.group_at_msg:readonly`. To let a user invoke the agent by
    replying to one of its group messages **without mentioning it again**, also
@@ -109,6 +111,7 @@ openssl rand -base64 32 > /run/secrets/feishu-botd-example-agent-token
       "allow_follow_up_messages": false,
       "allow_message_reactions": true,
       "allow_image_upload": false,
+      "allow_file_send": false,
       "allow_sender_email": false,
       "allow_legacy_commands": false,
       "allow_ambient_messages": false,
@@ -261,8 +264,10 @@ messages (a shared PDF, log, archive…) instead of the
 `[unsupported file: <name>]` placeholder. It defaults to false, is inert
 without `allow_attached_context`, and neither media grant implies the other.
 `allow_image_upload` separately permits the outbound image upload described
-below, and likewise defaults to false: it is the only grant that writes a
-durable tenant-side object from bytes the provider supplied.
+below, and likewise defaults to false: it writes a durable tenant-side object
+from bytes the provider supplied.
+`allow_file_send` separately permits [outbound files](#outbound-files), and
+likewise defaults to false.
 `allow_sender_email` separately permits `sender_email`, described below; it
 defaults to false because the address is personal data. Requests
 outside this scope fail before broker registration. Event selection also
@@ -1026,6 +1031,35 @@ so a key a provider already holds is never quietly re-minted.
 `operation_id` is idempotent the way the response RPCs are: replaying it returns
 the first upload's key with `duplicate = true` instead of spending a second one,
 and reusing it for different bytes is an `operation_conflict`.
+
+## Outbound files
+
+`SendAgentFile` posts one file of any type beside an answer. The provider names
+the answer by its `response_id`, and botd picks the target from what it stored
+at Start:
+
+| Where the answer is | How the file appears |
+| --- | --- |
+| Direct message, outside a thread | An ordinary file message |
+| Direct message, in a thread | A reply to the card, in that thread |
+| Group | A reply to the card |
+
+It works from Start until botd forgets the response (the dedupe TTL, or a
+restart), before or after Finish. It never changes the card's revision and does
+not wait for card updates. A file has no caption or mention.
+
+Limits are 1 byte to 5 MiB per file and 16 files per response. `file_name` is a
+display name of at most 256 bytes: no path separators, control characters, or
+bidirectional controls. botd never inspects the content, so **the provider
+decides what may leave its host**.
+
+Uploading and sending are separate steps. `file_upload_failed` means the first
+one failed and nothing was sent; `retryable` says whether the same file may
+succeed later. After the upload, failures follow the
+[follow-up](#terminal-replacement-and-follow-up-sends) retry rules: the same `operation_id` with the same
+name and bytes reuses one Feishu message UUID, so it cannot post twice, and
+does not upload again. [ipc.md](ipc.md#agent-file-sends) lists which errors
+mean the file was not sent.
 
 ## Progressive response lifecycle
 

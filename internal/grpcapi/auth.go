@@ -27,6 +27,7 @@ type providerPrincipal struct {
 	allowFollowUpMessages   bool
 	allowConversationLeases bool
 	allowImageUpload        bool
+	allowFileSend           bool
 	allowMessageReactions   bool
 	allowLegacyCommands     bool
 	allowCoTProgress        bool
@@ -81,6 +82,7 @@ func newProviderAuthenticator(providers map[string]config.AgentProviderConfig) p
 				allowFollowUpMessages:   providerCfg.AllowFollowUpMessages,
 				allowConversationLeases: providerCfg.AllowConversationLeases,
 				allowImageUpload:        providerCfg.AllowImageUpload,
+				allowFileSend:           providerCfg.AllowFileSend,
 				allowMessageReactions:   providerCfg.AllowMessageReactions,
 				allowLegacyCommands:     providerCfg.AllowLegacyCommands,
 				allowCoTProgress:        providerCfg.AllowCoTProgress,
@@ -119,6 +121,7 @@ func isAgentMethod(fullMethod string) bool {
 		pb.CommandService_FinishAgentResponse_FullMethodName,
 		pb.CommandService_ReplaceAgentResponse_FullMethodName,
 		pb.CommandService_UploadAgentImage_FullMethodName,
+		pb.CommandService_SendAgentFile_FullMethodName,
 		pb.CommandService_SendAgentFollowUp_FullMethodName,
 		pb.CommandService_RetainAgentConversation_FullMethodName,
 		pb.CommandService_ReleaseAgentConversation_FullMethodName,
@@ -150,15 +153,28 @@ func authorizeAgentAttachedContext(ctx context.Context, requested string) error 
 	return nil
 }
 
-// authorizeAgentImageUpload gates the only agent RPC that writes a durable
-// object into the tenant from bytes botd did not produce, so it takes its own
-// grant rather than riding on any other provider capability.
+// authorizeAgentImageUpload gates an agent RPC that writes a durable object
+// into the tenant from bytes botd did not produce, so it takes its own grant
+// rather than riding on any other provider capability.
 func authorizeAgentImageUpload(ctx context.Context, requested string) error {
 	if err := requireProviderIdentity(ctx, requested); err != nil {
 		return err
 	}
 	principal, _ := authenticatedProvider(ctx)
 	if !principal.allowImageUpload {
+		return providerScopeDenied(ctx)
+	}
+	return nil
+}
+
+// authorizeAgentFileSend gates SendAgentFile. Which answer a file may join is
+// the service's narrower check against the responses the provider started.
+func authorizeAgentFileSend(ctx context.Context, requested string) error {
+	if err := requireProviderIdentity(ctx, requested); err != nil {
+		return err
+	}
+	principal, _ := authenticatedProvider(ctx)
+	if !principal.allowFileSend {
 		return providerScopeDenied(ctx)
 	}
 	return nil
