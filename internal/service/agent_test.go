@@ -27,6 +27,7 @@ type fakeAgentBackend struct {
 	contentErr  error
 	settingsErr error
 	batchErr    error
+	batchErrs   []error // consumed first, one per call; then batchErr
 
 	createdCards    []string
 	sentCards       []feishu.CardSendRequest
@@ -153,6 +154,11 @@ func (f *fakeAgentBackend) UpdateSettings(_ context.Context, req feishu.CardSett
 
 func (f *fakeAgentBackend) BatchUpdate(_ context.Context, req feishu.CardBatchUpdate) error {
 	f.batchUpdates = append(f.batchUpdates, req)
+	if len(f.batchErrs) > 0 {
+		err := f.batchErrs[0]
+		f.batchErrs = f.batchErrs[1:]
+		return err
+	}
 	return f.batchErr
 }
 

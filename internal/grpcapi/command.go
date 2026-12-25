@@ -175,6 +175,7 @@ func (c *commandServer) FinishAgentResponse(ctx context.Context, in *pb.FinishAg
 		OperationID:      in.GetOperationId(),
 		ExpectedRevision: in.GetExpectedRevision(),
 		Outcome:          agentOutcomeFromProto(in.GetOutcome()),
+		RemoveActions:    in.GetRemoveActions(),
 		Markdown:         in.GetMarkdown(),
 		Summary:          in.GetSummary(),
 		TimelineMarkdown: in.GetTimelineMarkdown(),

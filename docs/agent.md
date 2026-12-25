@@ -1144,6 +1144,12 @@ Each has an `action_id`, label, optional JSON-object payload, and default,
 primary, or danger style. Set `include_card_actions = true` on the provider's
 subscription to receive them.
 
+Buttons stay on a finished card unless Finish sets `remove_actions = true`.
+Use it for buttons that mean nothing once the run ends, such as Stop. It
+removes all of the card's buttons, after the final answer is in place. If
+Feishu refuses the removal, botd logs it and the finish still succeeds, so keep
+handling a click that arrives after Finish.
+
 ## The run timeline panel
 
 An answer and the steps that produced it do not belong in the same markdown

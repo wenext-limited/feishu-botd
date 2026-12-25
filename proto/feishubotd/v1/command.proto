@@ -708,6 +708,11 @@ message FinishAgentResponseRequest {
   // re-send every step only to close it: the run itself ends here, and any step
   // still left in the started state is settled by outcome.
   repeated AgentTimelineStep timeline_steps = 12;
+  // Remove every button StartAgentResponse put on the card, once the final
+  // answer is in place. False keeps them, and a click still arrives as an
+  // InboundCardAction. Removal is best effort: a failure is logged by botd and
+  // never fails the finish. A daemon that predates this field ignores it.
+  bool remove_actions = 34;
 }
 
 enum AgentResponseOutcome {
