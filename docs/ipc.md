@@ -458,7 +458,12 @@ prefix of the new snapshot.
 markdown, and an optional preview `summary`. Outcome must be `COMPLETED`,
 `FAILED`, or `CANCELLED`. The daemon applies changed final content, disables
 streaming mode, and increments the semantic revision once even when finalizing
-requires two CardKit operations.
+requires several CardKit operations.
+
+Set `remove_actions` on Finish to delete the card's buttons once the answer is
+final; the default keeps them. Removal is best effort: botd retries briefly,
+then logs the failure, and the finish still succeeds. The receipt does not say
+whether the buttons went. A daemon that predates the field ignores it.
 
 #### Agent response timeline panel
 

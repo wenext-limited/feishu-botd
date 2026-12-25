@@ -28,6 +28,7 @@ const (
 	maxAgentCardBytes           = 30 * 1024
 	maxAgentTitleBytes          = 200
 	minCardMutationInterval     = 125 * time.Millisecond
+	agentActionRemovalAttempts  = 3
 	messageUUIDDedupeWindow     = time.Hour
 	agentAttachedContextTTL     = 10 * time.Minute
 )
@@ -311,6 +312,8 @@ type FinishAgentResponseInput struct {
 	TimelineMarkdown string
 	TimelineTitle    string
 	TimelineSteps    []AgentTimelineStep
+	// RemoveActions deletes the card's buttons once the answer is final.
+	RemoveActions bool
 }
 
 // AgentCardActionInput is the daemon-private callback handoff. MessageID is
@@ -1571,8 +1574,9 @@ func (s *Service) FinishAgentResponse(ctx context.Context, in FinishAgentRespons
 		Summary  string
 		Timeline agentTimelineParts
 		Steps    []AgentTimelineStep
-	}{in.ExpectedRevision, phase, in.Markdown, in.Summary, timeline, in.TimelineSteps})
-	return s.applyAgentFinish(ctx, backend.dynamicCards, backend.cotMessages, backend.reactions, response, operationID, fingerprint, in.ExpectedRevision, phase, in.Markdown, in.Summary, timeline, in.TimelineSteps)
+		Remove   bool
+	}{in.ExpectedRevision, phase, in.Markdown, in.Summary, timeline, in.TimelineSteps, in.RemoveActions})
+	return s.applyAgentFinish(ctx, backend.dynamicCards, backend.cotMessages, backend.reactions, response, operationID, fingerprint, in.ExpectedRevision, phase, in.Markdown, in.Summary, timeline, in.TimelineSteps, in.RemoveActions)
 }
 
 func (s *Service) applyAgentFinish(
@@ -1587,6 +1591,7 @@ func (s *Service) applyAgentFinish(
 	markdown, summary string,
 	timeline agentTimelineParts,
 	steps []AgentTimelineStep,
+	removeActions bool,
 ) (AgentResponseReceipt, *notify.APIError) {
 	response.mu.Lock()
 	defer response.mu.Unlock()
@@ -1653,6 +1658,9 @@ func (s *Service) applyAgentFinish(
 	s.advanceAgentCoT(callCtx, cotMessages, &response.cot, response.responseID, response.cotChatID, response.cotOriginMessageID, steps)
 	s.finishAgentCoT(callCtx, cotMessages, &response.cot, response.responseID, phase)
 	s.removeAgentWorkingReaction(callCtx, reactions, response)
+	if removeActions {
+		s.removeAgentActions(callCtx, dynamicCards, response, operationID)
+	}
 	op.complete = true
 	response.markdown = markdown
 	response.phase = phase
@@ -1662,6 +1670,41 @@ func (s *Service) applyAgentFinish(
 	response.markdown = ""
 	op.compact()
 	return operationReceipt(response, op, false), nil
+}
+
+// removeAgentActions deletes the card's buttons after the finish has committed.
+// It is best effort: the answer is already delivered, so a failure is logged
+// and the buttons stay. Attempts share one uuid and sequence, which makes
+// repeating an attempt that did reach Feishu harmless.
+func (s *Service) removeAgentActions(ctx context.Context, dynamicCards feishu.DynamicCards, response *agentResponse, operationID string) {
+	if len(response.actionDigests) == 0 {
+		return
+	}
+	update := feishu.CardBatchUpdate{
+		CardID:      response.cardID,
+		ActionsJSON: agentActionRemovalPatch(len(response.actionDigests)),
+		UUID:        operationUUID("remove-actions", response.responseID, operationID, 64),
+		Sequence:    response.nextSequence + 1,
+	}
+	// Spent whatever the outcome: an attempt that looked failed may have been
+	// applied, and a later replacement must not reuse its sequence.
+	response.nextSequence = update.Sequence
+	var err error
+	for attempt := 0; attempt < agentActionRemovalAttempts; attempt++ {
+		if waitErr := response.waitForMutation(ctx); waitErr != nil {
+			if err == nil {
+				err = waitErr
+			}
+			break
+		}
+		if err = dynamicCards.BatchUpdate(ctx, update); err == nil {
+			return
+		}
+		if isCardAPIRejection(err) && !isRetryableCardFailure(err) {
+			break
+		}
+	}
+	s.logAgentCardFailure("finish remove actions", response.responseID, err)
 }
 
 func (r *agentResponse) waitForMutation(ctx context.Context) error {

@@ -3560,6 +3560,11 @@ type FinishAgentResponseRequest struct {
 	// re-send every step only to close it: the run itself ends here, and any step
 	// still left in the started state is settled by outcome.
 	TimelineSteps []*AgentTimelineStep `protobuf:"bytes,12,rep,name=timeline_steps,json=timelineSteps,proto3" json:"timeline_steps,omitempty"`
+	// Remove every button StartAgentResponse put on the card, once the final
+	// answer is in place. False keeps them, and a click still arrives as an
+	// InboundCardAction. Removal is best effort: a failure is logged by botd and
+	// never fails the finish. A daemon that predates this field ignores it.
+	RemoveActions bool `protobuf:"varint,34,opt,name=remove_actions,json=removeActions,proto3" json:"remove_actions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3662,6 +3667,13 @@ func (x *FinishAgentResponseRequest) GetTimelineSteps() []*AgentTimelineStep {
 		return x.TimelineSteps
 	}
 	return nil
+}
+
+func (x *FinishAgentResponseRequest) GetRemoveActions() bool {
+	if x != nil {
+		return x.RemoveActions
+	}
+	return false
 }
 
 type AgentResponseReceipt struct {
@@ -6485,7 +6497,7 @@ const file_feishubotd_v1_command_proto_rawDesc = "" +
 	"\x11timeline_markdown\x18  \x01(\tR\x10timelineMarkdown\x12%\n" +
 	"\x0etimeline_title\x18! \x01(\tR\rtimelineTitle\x12G\n" +
 	"\x0etimeline_steps\x18\f \x03(\v2 .feishubotd.v1.AgentTimelineStepR\rtimelineStepsJ\x04\b\x05\x10\n" +
-	"J\x04\b\v\x10\fJ\x04\b\r\x10 \"\xc7\x03\n" +
+	"J\x04\b\v\x10\fJ\x04\b\r\x10 \"\xee\x03\n" +
 	"\x1aFinishAgentResponseRequest\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x1f\n" +
 	"\vresponse_id\x18\x02 \x01(\tR\n" +
@@ -6498,7 +6510,8 @@ const file_feishubotd_v1_command_proto_rawDesc = "" +
 	"\asummary\x18\v \x01(\tR\asummary\x12+\n" +
 	"\x11timeline_markdown\x18  \x01(\tR\x10timelineMarkdown\x12%\n" +
 	"\x0etimeline_title\x18! \x01(\tR\rtimelineTitle\x12G\n" +
-	"\x0etimeline_steps\x18\f \x03(\v2 .feishubotd.v1.AgentTimelineStepR\rtimelineStepsJ\x04\b\x06\x10\n" +
+	"\x0etimeline_steps\x18\f \x03(\v2 .feishubotd.v1.AgentTimelineStepR\rtimelineSteps\x12%\n" +
+	"\x0eremove_actions\x18\" \x01(\bR\rremoveActionsJ\x04\b\x06\x10\n" +
 	"J\x04\b\r\x10 \"\xcb\x01\n" +
 	"\x14AgentResponseReceipt\x12\x1f\n" +
 	"\vresponse_id\x18\x01 \x01(\tR\n" +

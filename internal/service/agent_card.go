@@ -166,6 +166,23 @@ func agentTerminalReplacementPatch(markdown string, hasTimeline bool, timeline a
 	return string(data)
 }
 
+func agentActionElementID(index int) string {
+	return fmt.Sprintf("agent_action_%d", index+1)
+}
+
+// agentActionRemovalPatch deletes the buttons appendAgentActions added.
+func agentActionRemovalPatch(count int) string {
+	ids := make([]string, count)
+	for index := range ids {
+		ids[index] = agentActionElementID(index)
+	}
+	data, _ := json.Marshal([]map[string]any{{
+		"action": "delete_elements",
+		"params": map[string]any{"element_ids": ids},
+	}})
+	return string(data)
+}
+
 func agentFinishSettings(summary string) string {
 	config := map[string]any{"streaming_mode": false}
 	if summary != "" {
@@ -289,7 +306,7 @@ func appendAgentActions(elements *[]any, actions []AgentResponseAction) (map[str
 		label := cardText{Tag: "plain_text", Content: action.Label}
 		*elements = append(*elements, cardElement{
 			Tag:       "button",
-			ElementID: fmt.Sprintf("agent_action_%d", index+1),
+			ElementID: agentActionElementID(index),
 			Text:      &label,
 			Type:      cardButtonStyle(action.Style),
 			Behaviors: []cardCallbackBehavior{{Type: "callback", Value: value}},

@@ -109,3 +109,41 @@ func TestGRPCAgentTimelineFieldsReachTheCard(t *testing.T) {
 			settingUpdates[0].Sequence, patches[0].Sequence)
 	}
 }
+
+func TestGRPCFinishAgentResponseRemovesActionsOnRequest(t *testing.T) {
+	for _, remove := range []bool{false, true} {
+		sender := &fakeAgentSender{fakeSender: fakeSender{messageID: "unused_fixture"}}
+		conn, svc := startAgentUnixServer(t, sender)
+		client := pb.NewCommandServiceClient(conn)
+		streamCtx, cancelStream := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancelStream()
+		stream, err := client.SubscribeAgentEvents(streamCtx, &pb.SubscribeAgentEventsRequest{
+			Provider: "fixture-agent", Commands: []string{"ask"},
+		})
+		if err != nil {
+			t.Fatalf("subscribe: %v", err)
+		}
+		_ = dispatchAndReceiveAgentEvent(t, svc, stream, service.CommandInput{
+			DeliveryID: "delivery_remove", ConversationID: "conversation_remove",
+			Command: "ask", Prompt: "ask the fixture", ChatAlias: "ops", SenderID: "sender_fixture",
+			Metadata: map[string]string{"message_id": "inbound_remove_fixture"},
+		})
+		started, err := client.StartAgentResponse(context.Background(), &pb.StartAgentResponseRequest{
+			Provider: "fixture-agent", DeliveryId: "delivery_remove", OperationId: "start_remove",
+			Content: &pb.AgentResponseContent{Markdown: "Working", Actions: []*pb.AgentResponseAction{{ActionId: "stop", Label: "Stop"}}},
+		})
+		if err != nil {
+			t.Fatalf("start: %v", err)
+		}
+		if _, err := client.FinishAgentResponse(context.Background(), &pb.FinishAgentResponseRequest{
+			Provider: "fixture-agent", ResponseId: started.GetResponse().GetResponseId(), OperationId: "finish_remove",
+			ExpectedRevision: 1, Outcome: pb.AgentResponseOutcome_AGENT_RESPONSE_OUTCOME_CANCELLED,
+			Markdown: "Stopped", RemoveActions: remove,
+		}); err != nil {
+			t.Fatalf("finish: %v", err)
+		}
+		if got := len(sender.batchSnapshot()) == 1; got != remove {
+			t.Fatalf("remove_actions=%v, removal sent=%v", remove, got)
+		}
+	}
+}
